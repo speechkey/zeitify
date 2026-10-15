@@ -1,0 +1,31 @@
+# Zeitify: build and run with `./deploy.sh` (it also creates the data volume). Without the script:
+#   docker volume create zeitify-data && docker compose up -d --build
+# Settings come from .env (see .env.example).
+services:
+  zeitify:
+    build: .
+    image: zeitify:latest
+    ports:
+      # Host side from .env (ZEITIFY_BIND, ZEITIFY_PORT, e.g. 80); the app listens on 8080 inside.
+      - "${ZEITIFY_BIND:-0.0.0.0}:${ZEITIFY_PORT:-8080}:8080"
+    # .env also reaches the app, so ZEITIFY__… overrides of zeitify.yaml settings (and tokens for
+    # ${VAR} in zeitify.yaml) can live there. Needs Docker Compose 2.24+.
+    env_file:
+      - path: .env
+        required: false
+    volumes:
+      - zeitify-data:/data
+    restart: unless-stopped
+    # The server shuts down cleanly on SIGTERM (finishes requests, closes the database).
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  zeitify-data:
+    # Created outside Compose (by deploy.sh or an older `docker run -v zeitify-data:/data` setup) and
+    # shared by name, so Compose must not own it: no project prefix, no "not created by Compose" warning.
+    name: zeitify-data
+    external: true

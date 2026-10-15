@@ -1,0 +1,1 @@
+ALTER TABLE timer DROP COLUMN note;

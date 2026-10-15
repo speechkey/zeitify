@@ -1,0 +1,10 @@
+# Copy to docker-compose.override.yml (Compose loads it automatically) to enable integrations:
+# mounts ./zeitify.yaml into the container and passes the tokens it references from .env.
+services:
+  zeitify:
+    command: ["-config", "/config/zeitify.yaml"]
+    volumes:
+      - ./zeitify.yaml:/config/zeitify.yaml:ro
+      # - ./company-ca.pem:/config/company-ca.pem:ro   # jira-server with an internal CA (ca_file)
+    # Variables in .env (e.g. JIRA_BAYWA_TOKEN, ZEITIFY__… overrides) reach the app through env_file
+    # in docker-compose.yml; list others here.

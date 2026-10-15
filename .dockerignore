@@ -1,0 +1,16 @@
+**/node_modules
+frontend/dist
+**/*.db
+**/*.db-shm
+**/*.db-wal
+backend/zeitify
+harness
+.git
+backups
+.env
+*.png
+deploy.sh
+docker-compose.yml
+customer-templates
+zeitify.yaml
+docker-compose.override.yml

@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Invoice {{invoice.number}} – {{customer.name}}</title>
+<style>
+  @page { size: A4; margin: 18mm 18mm 20mm; }
+  body { font: 10pt/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1d2330; margin: 0; padding: 32px; }
+  @media print { body { padding: 0; } }
+  .sender-line { font-size: 7.5pt; color: #666; border-bottom: 1px solid #bbb; display: inline-block; padding-bottom: 1px; margin-bottom: 6px; }
+  .top { display: flex; justify-content: space-between; gap: 24px; margin-bottom: 40px; }
+  .recipient { min-height: 30mm; }
+  .meta { border-collapse: collapse; }
+  .meta td { padding: 1px 0 1px 16px; }
+  .meta td:first-child { color: #666; padding-left: 0; }
+  h1 { font-size: 18pt; margin: 0 0 18px; }
+  table.lines { width: 100%; border-collapse: collapse; margin-bottom: 8px; }
+  .lines th { text-align: left; font-size: 8.5pt; text-transform: uppercase; letter-spacing: .04em; color: #555; border-bottom: 1px solid #999; padding: 6px 8px; }
+  .lines td { padding: 7px 8px; border-bottom: 1px solid #e6e6e6; vertical-align: top; }
+  .num, .lines th.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .lines th:first-child { width: 55%; }
+  .totals { margin-left: auto; border-collapse: collapse; min-width: 45%; }
+  .totals td { padding: 4px 8px; }
+  .totals tr.gross td { font-weight: 700; font-size: 11.5pt; border-top: 2px solid #1d2330; padding-top: 8px; }
+  .warn { color: #b42318; font-weight: 600; }
+  footer { margin-top: 40px; color: #444; }
+  .small { font-size: 8.5pt; color: #666; }
+</style>
+</head>
+<body>
+<!-- Edit your own name, address and bank details below (Projects → Customers → Edit). -->
+<div class="top">
+  <div class="recipient">
+    <div class="sender-line">Your Name · Street 1 · 12345 City</div>
+    <div><strong>{{customer.name}}</strong><br>Street<br>Postcode City</div>
+  </div>
+  <table class="meta">
+    <tr><td>Invoice no.</td><td>{{invoice.number}}</td></tr>
+    <tr><td>Invoice date</td><td>{{invoice.date}}</td></tr>
+    <tr><td>Service period</td><td>{{period.from}} – {{period.to}}</td></tr>
+    <tr><td>Due date</td><td>{{invoice.due_date}}</td></tr>
+  </table>
+</div>
+
+<h1>Invoice {{invoice.number}}</h1>
+
+<table class="lines">
+  <thead>
+    <tr><th>Description</th><th class="num">Hours</th><th class="num">Rate</th><th class="num">Amount</th></tr>
+  </thead>
+  <tbody>
+    {{#billable_lines}}
+    <tr><td>{{project}} – {{task}}</td><td class="num">{{hours}}</td><td class="num">{{rate}} EUR</td><td class="num">{{amount}} EUR</td></tr>
+    {{/billable_lines}}
+  </tbody>
+</table>
+{{^billable_lines}}<p class="warn">None of the selected entries has an hourly rate. Set one on the project.</p>{{/billable_lines}}
+
+<table class="totals">
+  <tr><td>Net</td><td class="num">{{totals.net}} EUR</td></tr>
+  {{#totals.has_tax}}<tr><td>VAT {{totals.tax_rate}} %</td><td class="num">{{totals.tax}} EUR</td></tr>{{/totals.has_tax}}
+  <tr class="gross"><td>Total</td><td class="num">{{totals.gross}} EUR</td></tr>
+</table>
+
+<footer>
+  <p>Please transfer the total of {{totals.gross}} EUR by {{invoice.due_date}}, quoting invoice number {{invoice.number}}.</p>
+  <p class="small">Your Name · IBAN DE00 0000 0000 0000 0000 00 · BIC XXXXXXXX · Tax no. 000/000/00000</p>
+</footer>
+</body>
+</html>

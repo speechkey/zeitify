@@ -1,0 +1,288 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { api } from './api'
+import Projects from './screens/Projects'
+import Entries from './screens/Entries'
+import Analytics from './screens/Analytics'
+import Modal from './components/Modal'
+import { SHORTCUTS, useHotkeys } from './hotkeys'
+import { Clock, Folder, KeyCommand, Square, StatsReport, Upload } from './icons'
+import { PRESETS, dayKey, fmtClock, useNow } from './utils'
+
+const SCREENS = [
+  ['projects', 'Projects', Folder],
+  ['entries', 'Time entries', Clock],
+  ['analytics', 'Analytics', StatsReport],
+]
+
+function ShortcutHelp({ onClose }) {
+  return (
+    <Modal title="Keyboard shortcuts" onClose={onClose} wide>
+      <div className="shortcut-help">
+        {SHORTCUTS.map(([group, rows]) => (
+          <section key={group}>
+            <h3>{group}</h3>
+            <dl>
+              {rows.map(([keys, label]) => (
+                <div key={keys + label}>
+                  <dt>
+                    {keys.split(' / ').map((k, i) => (
+                      <span key={k}>
+                        {i > 0 && <span className="muted"> / </span>}
+                        {k.split(' ').map((part, j) => (
+                          <kbd key={j}>{part}</kbd>
+                        ))}
+                      </span>
+                    ))}
+                  </dt>
+                  <dd>{label}</dd>
+                </div>
+              ))}
+            </dl>
+          </section>
+        ))}
+      </div>
+    </Modal>
+  )
+}
+
+/**
+ * Deep links: "#<screen>?<params>".
+ *   #projects?task=9 | ?project=4 | ?category=2   expand and select that item
+ *   #entries?entry=123                            select that entry (shows its day)
+ *   #entries?view=calendar|list                   switch the entries view (combines with the others)
+ *   #entries|#analytics?preset=week&from=YYYY-MM-DD&to=YYYY-MM-DD&project=4,7   set the filters
+ * After a link is applied the URL is reduced to "#<screen>", so reloading doesn't reopen it.
+ */
+function parseHash() {
+  const [name, query = ''] = location.hash.slice(1).split('?')
+  return { screen: SCREENS.some(([s]) => s === name) ? name : null, params: new URLSearchParams(query) }
+}
+
+const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '')
+const isId = (s) => /^\d+$/.test(s || '')
+
+function TimerBar({ timer, onStop, onNote }) {
+  const now = useNow(1000)
+  const [note, setNote] = useState(timer.note || '')
+  // Follow the server's note when it changes (another timer, a note set from Raycast, …).
+  useEffect(() => setNote(timer.note || ''), [timer.note, timer.started_at])
+  if (!timer.running) return null
+  const save = () => {
+    if (note.trim() !== (timer.note || '')) onNote(note.trim())
+  }
+  return (
+    <div className="timer-bar">
+      <span className="dot pulse" style={{ background: timer.project_color }} />
+      <span className="timer-label">
+        <strong>{timer.project_name}</strong> · {timer.task_name}
+      </span>
+      <input
+        className="timer-note"
+        aria-label="Note for the running timer"
+        placeholder="Add a note…"
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
+        onBlur={save}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.currentTarget.blur()
+          if (e.key === 'Escape') {
+            setNote(timer.note || '')
+            e.currentTarget.blur()
+          }
+        }}
+      />
+      <span className="clock">{fmtClock(now - timer.started_at)}</span>
+      <button className="small stop-btn" onMouseDown={(e) => e.preventDefault()} onClick={() => onStop(note.trim())}>
+        <Square fill="currentColor" />
+        Stop
+      </button>
+    </div>
+  )
+}
+
+export default function App() {
+  const [initialLink] = useState(parseHash)
+  const [screen, setScreen] = useState(initialLink.screen || 'projects')
+  const [focus, setFocus] = useState(null) // deep-link target for the current screen, e.g. { task: 9 }
+  const [filter, setFilter] = useState({ preset: 'month', from: '', to: '', projectIds: [] })
+  const [timer, setTimer] = useState({ running: false })
+  const [version, setVersion] = useState(0)
+  const [toast, setToast] = useState(null)
+  const [help, setHelp] = useState(false)
+  const fileRef = useRef(null)
+
+  const refresh = useCallback(() => setVersion((v) => v + 1), [])
+  const notify = useCallback((text, kind = 'info') => {
+    setToast({ text, kind })
+    setTimeout(() => setToast((t) => (t?.text === text ? null : t)), 6000)
+  }, [])
+
+  useEffect(() => {
+    api.timer.get().then(setTimer).catch(() => {})
+  }, [])
+
+  const applyLink = useCallback(
+    async ({ screen: target, params }) => {
+      if (!target) return
+      setScreen(target)
+      if ([...params.keys()].length === 0) return
+      history.replaceState(null, '', `#${target}`)
+
+      if (target === 'projects') {
+        for (const kind of ['task', 'project', 'category']) {
+          if (isId(params.get(kind))) return setFocus({ screen: target, [kind]: Number(params.get(kind)) })
+        }
+        return
+      }
+      if (target === 'entries' && isId(params.get('entry'))) {
+        try {
+          // Show the entry's day so it is in the list, then open it.
+          const entry = await api.entries.get(params.get('entry'))
+          const day = dayKey(entry.start)
+          setFilter({ preset: 'custom', from: day, to: day, projectIds: [] })
+          setFocus({ screen: target, entry: entry.id, view: params.get('view') })
+        } catch (err) {
+          notify(`Time entry ${params.get('entry')}: ${err.message}`, 'error')
+        }
+        return
+      }
+      if (target === 'entries' && params.has('view')) setFocus({ screen: target, view: params.get('view') })
+      setFilter((prev) => {
+        const next = { ...prev }
+        const preset = params.get('preset')
+        if (PRESETS.some(([id]) => id === preset)) next.preset = preset
+        if (isDate(params.get('from')) || isDate(params.get('to'))) {
+          next.preset = 'custom'
+          next.from = isDate(params.get('from')) ? params.get('from') : ''
+          next.to = isDate(params.get('to')) ? params.get('to') : ''
+        }
+        // project=4 or project=4,7: any of these projects
+        if (params.has('project')) next.projectIds = params.get('project').split(',').filter(isId).map(Number)
+        return next
+      })
+    },
+    [notify]
+  )
+
+  // Apply the link the page was opened with, then follow hash changes (back/forward, edited URLs).
+  useEffect(() => {
+    applyLink(initialLink)
+    const onHash = () => applyLink(parseHash())
+    window.addEventListener('hashchange', onHash)
+    return () => window.removeEventListener('hashchange', onHash)
+  }, [applyLink, initialLink])
+
+  useEffect(() => {
+    if (location.hash.slice(1).split('?')[0] !== screen) location.hash = screen
+  }, [screen])
+
+  const focusFor = (name) => (focus?.screen === name ? focus : null)
+  const focusDone = useCallback(() => setFocus(null), [])
+
+  const startTimer = async (taskId, note) => {
+    try {
+      setTimer(await api.timer.start(taskId, note))
+      refresh()
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  // `note` replaces the running timer's note; without one the stored note is used.
+  const stopTimer = async (note) => {
+    try {
+      await api.timer.stop(typeof note === 'string' ? note : '')
+      setTimer({ running: false })
+      refresh()
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  // Global shortcuts; screens bind list keys with a higher priority (and may override "s").
+  useHotkeys(
+    {
+      'g p': () => setScreen('projects'),
+      'g e': () => setScreen('entries'),
+      'g a': () => setScreen('analytics'),
+      '?': () => setHelp(true),
+      s: () => timer.running && stopTimer(),
+    },
+    0
+  )
+
+  const setTimerNote = async (note) => {
+    try {
+      setTimer(await api.timer.setNote(note))
+    } catch (err) {
+      // The timer may have been stopped meanwhile (e.g. Stop clicked right after typing).
+      if (!/no timer is running/.test(err.message)) notify(err.message, 'error')
+    }
+  }
+
+  const importFile = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    try {
+      const r = await api.importCSV(await file.text())
+      const parts = [`Imported ${r.imported} entries`]
+      if (r.skipped) parts.push(`${r.skipped} duplicates skipped`)
+      if (r.projects_created) parts.push(`${r.projects_created} new projects`)
+      if (r.tasks_created) parts.push(`${r.tasks_created} new tasks`)
+      if (r.references_inferred) parts.push(`${r.references_inferred} issue keys taken from task names (Refresh to fetch their data)`)
+      if (r.errors.length) parts.push(`${r.errors.length} rows failed (${r.errors.slice(0, 3).join('; ')})`)
+      notify(parts.join(', '), r.errors.length ? 'error' : 'info')
+      refresh()
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  const props = { version, refresh, notify, filter, setFilter }
+
+  return (
+    <div className="app">
+      <header className="header">
+        <div className="brand">Zeitify</div>
+        <nav>
+          {SCREENS.map(([id, label, Icon]) => (
+            <button key={id} className={`tab ${screen === id ? 'active' : ''}`} onClick={() => setScreen(id)}>
+              <Icon />
+              {label}
+            </button>
+          ))}
+        </nav>
+        <span className="spacer" />
+        <button className="small ghost" onClick={() => fileRef.current.click()}>
+          <Upload />
+          Import
+        </button>
+        <button className="small ghost icon-only" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => setHelp(true)}>
+          <KeyCommand />
+        </button>
+        <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={importFile} />
+      </header>
+
+      <TimerBar timer={timer} onStop={stopTimer} onNote={setTimerNote} />
+
+      <main>
+        {screen === 'projects' && (
+          <Projects {...props} timer={timer} onStart={startTimer} onStop={stopTimer} focus={focusFor('projects')} onFocusDone={focusDone} />
+        )}
+        {screen === 'entries' && (
+          <Entries {...props} timer={timer} onStart={startTimer} onStop={stopTimer} focus={focusFor('entries')} onFocusDone={focusDone} />
+        )}
+        {screen === 'analytics' && <Analytics {...props} />}
+      </main>
+
+      {help && <ShortcutHelp onClose={() => setHelp(false)} />}
+
+      {toast && (
+        <div className={`toast ${toast.kind}`} onClick={() => setToast(null)}>
+          {toast.text}
+        </div>
+      )}
+    </div>
+  )
+}

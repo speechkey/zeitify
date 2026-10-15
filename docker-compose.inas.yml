@@ -1,0 +1,20 @@
+services:
+  zeitify:
+    hostname: zeitify.lan
+    image: zeitify:0.0.1
+    command: ["-addr", ":80"]
+    volumes:
+      - /volume1/homes/ihome/zeitify/data:/data
+    restart: unless-stopped
+    stop_grace_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    networks:
+      iot-containers:
+        mac_address: "ca:82:f0:91:fa:87"
+networks:
+  iot-containers:
+    external: true

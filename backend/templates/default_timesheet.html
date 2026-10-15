@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Timesheet {{customer.name}} {{period.from}}–{{period.to}}</title>
+<style>
+  @page { size: A4; margin: 16mm 14mm; }
+  body { font: 10pt/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #1d2330; margin: 0; padding: 28px; }
+  @media print { body { padding: 0; } }
+  header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #1d2330; padding-bottom: 10px; margin-bottom: 18px; }
+  h1 { font-size: 20pt; margin: 0 0 2px; }
+  .meta { text-align: right; color: #555; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; font-size: 8.5pt; text-transform: uppercase; letter-spacing: .04em; color: #555; border-bottom: 1px solid #999; padding: 6px 8px; }
+  td { padding: 5px 8px; border-bottom: 1px solid #e6e6e6; vertical-align: top; }
+  .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .time { white-space: nowrap; font-variant-numeric: tabular-nums; width: 1%; padding-left: 18px; }
+  .note { color: #555; white-space: pre-line; }
+  tr.day td { background: #f2f3f5; font-weight: 600; border-bottom-color: #d9d9d9; }
+  tfoot td { font-weight: 700; border-top: 2px solid #1d2330; border-bottom: none; padding-top: 8px; }
+  tr { break-inside: avoid; }
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>Timesheet</h1>
+    <div>{{customer.name}}</div>
+  </div>
+  <div class="meta">{{period.from}} – {{period.to}}<br>Created {{today}}</div>
+</header>
+
+<table>
+  <thead>
+    <tr><th>Time</th><th>Project · Task</th><th>Note</th><th class="num">Duration</th></tr>
+  </thead>
+  <tbody>
+    {{#days}}
+    <tr class="day"><td colspan="3">{{weekday}}, {{date}}</td><td class="num">{{duration}}</td></tr>
+    {{#entries}}
+    <tr>
+      <td class="time">{{#start}}{{start}}–{{end}}{{/start}}</td>
+      <td>{{project}} · {{task}}</td>
+      <td class="note">{{note}}</td>
+      <td class="num">{{duration}}</td>
+    </tr>
+    {{/entries}}
+    {{/days}}
+  </tbody>
+  <tfoot>
+    <tr><td colspan="3">Total · {{totals.entries}} entries · {{totals.hours}} hours</td><td class="num">{{totals.duration}}</td></tr>
+  </tfoot>
+</table>
+</body>
+</html>

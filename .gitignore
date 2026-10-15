@@ -1,0 +1,12 @@
+node_modules/
+frontend/dist/
+*.db
+*.db-shm
+*.db-wal
+/backend/zeitify
+backups/
+.env
+customer-templates/
+zeitify.yaml
+docker-compose.override.yml
+.tmp-build

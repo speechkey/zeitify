@@ -1,0 +1,177 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "zeitify",
+  "title": "Zeitify",
+  "description": "Track time with your self-hosted Zeitify: search tasks, projects and notes, start and stop timers, log time and see the running timer in the menu bar.",
+  "icon": "icon.png",
+  "author": "speechkey",
+  "license": "MIT",
+  "categories": [
+    "Productivity"
+  ],
+  "commands": [
+    {
+      "name": "zeitify",
+      "title": "Search Zeitify",
+      "subtitle": "Zeitify",
+      "description": "Search tasks, projects, categories and notes; start and stop timers, log and edit time.",
+      "mode": "view",
+      "keywords": [
+        "time",
+        "timer",
+        "track",
+        "task",
+        "project"
+      ]
+    },
+    {
+      "name": "stop-timer",
+      "title": "Stop Timer",
+      "subtitle": "Zeitify",
+      "description": "Stop the running timer.",
+      "mode": "no-view",
+      "arguments": [
+        {
+          "name": "note",
+          "type": "text",
+          "placeholder": "Note (optional)",
+          "required": false
+        }
+      ]
+    },
+    {
+      "name": "toggle-timer",
+      "title": "Toggle Timer",
+      "subtitle": "Zeitify",
+      "description": "Stop the running timer, or resume the most recently worked task.",
+      "mode": "no-view"
+    },
+    {
+      "name": "menu-bar",
+      "title": "Zeitify Menu Bar",
+      "subtitle": "Zeitify",
+      "description": "Show the running timer in the menu bar, with recent tasks to switch to.",
+      "mode": "menu-bar",
+      "interval": "1m",
+      "preferences": [
+        {
+          "name": "recentCount",
+          "title": "Recent Tasks",
+          "description": "How many recent tasks the menu bar offers.",
+          "type": "dropdown",
+          "required": false,
+          "default": "5",
+          "data": [
+            {
+              "title": "3",
+              "value": "3"
+            },
+            {
+              "title": "5",
+              "value": "5"
+            },
+            {
+              "title": "8",
+              "value": "8"
+            },
+            {
+              "title": "10",
+              "value": "10"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "log-time",
+      "title": "Log Time",
+      "subtitle": "Zeitify",
+      "description": "Add a time entry manually.",
+      "mode": "view"
+    },
+    {
+      "name": "open-zeitify",
+      "title": "Open Zeitify",
+      "subtitle": "Zeitify",
+      "description": "Open the Zeitify web app in the browser.",
+      "mode": "no-view",
+      "arguments": [
+        {
+          "name": "screen",
+          "type": "dropdown",
+          "placeholder": "Screen",
+          "required": false,
+          "data": [
+            {
+              "title": "Projects",
+              "value": "projects"
+            },
+            {
+              "title": "Time Entries",
+              "value": "entries"
+            },
+            {
+              "title": "Analytics",
+              "value": "analytics"
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "preferences": [
+    {
+      "name": "serverUrl",
+      "title": "Server URL",
+      "description": "Where Zeitify runs, e.g. http://localhost:8080 or https://zeitify.example.com",
+      "type": "textfield",
+      "required": true,
+      "default": "http://localhost:8080",
+      "placeholder": "http://localhost:8080"
+    },
+    {
+      "name": "username",
+      "title": "Username",
+      "description": "Basic Auth username, if Zeitify is behind a reverse proxy with authentication.",
+      "type": "textfield",
+      "required": false
+    },
+    {
+      "name": "password",
+      "title": "Password",
+      "description": "Basic Auth password.",
+      "type": "password",
+      "required": false
+    },
+    {
+      "name": "browser",
+      "title": "Browser",
+      "description": "Browser for opening Zeitify (default: the system browser).",
+      "type": "appPicker",
+      "required": false
+    }
+  ],
+  "version": "0.1.0",
+  "scripts": {
+    "build": "ray build",
+    "dev": "ray develop",
+    "lint": "ray lint",
+    "fix-lint": "ray lint --fix",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@raycast/api": "^2.6.2",
+    "@raycast/utils": "^2.3.2"
+  },
+  "devDependencies": {
+    "@raycast/eslint-config": "^2.2.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "eslint": "^9.0.0",
+    "prettier": "^3.0.0",
+    "react-dom": "^19.0.0",
+    "typescript": "^5.6.0",
+    "vitest": "^5.0.3"
+  }
+}

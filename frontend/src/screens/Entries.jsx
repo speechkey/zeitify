@@ -1,0 +1,334 @@
+import { useEffect, useMemo, useState } from 'react'
+import { api } from '../api'
+import Filters from '../components/Filters'
+import { Calendar, Download, List, Plus } from '../icons'
+import { useConfirm } from '../components/Confirm'
+import { EntryForm } from '../components/forms'
+import EntryCalendar from '../components/entries/EntryCalendar'
+import EntryList from '../components/entries/EntryList'
+import InvoiceDialog from '../components/entries/InvoiceDialog'
+import SelectionBar from '../components/entries/SelectionBar'
+import { openDocument, saveInvoiceSettings } from '../components/entries/documents'
+import { step, useHotkeys, useScrollIntoView } from '../hotkeys'
+import { dayKey, daysToShow, filterParams, fmtHM, fromUnix, toTimeInput } from '../utils'
+
+export const VIEWS = ['list', 'calendar']
+const VIEW_KEY = 'zeitify.entriesView'
+const CALENDAR_MAX_DAYS = 31
+
+function loadView() {
+  try {
+    const v = localStorage.getItem(VIEW_KEY)
+    return VIEWS.includes(v) ? v : 'list'
+  } catch {
+    return 'list'
+  }
+}
+
+function saveView(view) {
+  try {
+    localStorage.setItem(VIEW_KEY, view)
+  } catch {
+    // Not persisted; the view still switches for this visit.
+  }
+}
+
+/**
+ * Time entries screen. Owns the data (entries of the filter), the cursor (j/k, arrows, click), the
+ * entries selected for timesheets and invoices (⌘/Ctrl-click, ⌘/Ctrl+A, x), dialogs, hotkeys and saving;
+ * the two views are presentational:
+ *   list:     EntryList, day groups with one row per entry
+ *   calendar: EntryCalendar, days as columns with 30-minute rows; drag to move or resize
+ */
+export default function Entries({ filter, setFilter, version, refresh, notify, timer, onStart, onStop, focus, onFocusDone }) {
+  const [entries, setEntries] = useState([])
+  const [loadedFor, setLoadedFor] = useState(null) // the filter the current list was loaded for
+  const [modal, setModal] = useState(null)
+  const [selected, setSelected] = useState(null) // entry id under the cursor (j/k, click)
+  const [checked, setChecked] = useState(() => new Set()) // entry ids marked for documents
+  const [view, setViewState] = useState(loadView)
+  const confirm = useConfirm()
+
+  const setView = (next) => {
+    setViewState(next)
+    saveView(next)
+  }
+
+  // A new timespan or project filter starts a new selection.
+  useEffect(() => setChecked(new Set()), [filter])
+
+  useEffect(() => {
+    api.entries
+      .list(filterParams(filter))
+      .then((list) => {
+        setEntries(list)
+        setLoadedFor(filter)
+      })
+      .catch((err) => notify(err.message, 'error'))
+  }, [filter, version, notify])
+
+  // Deep links: #entries?view=calendar switches the view; #entries?entry=123 (App switches the
+  // filter to the entry's day) selects the entry once that list is loaded, without opening it.
+  useEffect(() => {
+    if (!focus) return
+    if (VIEWS.includes(focus.view)) setView(focus.view)
+    if (!focus.entry) return onFocusDone()
+    if (loadedFor !== filter) return
+    onFocusDone()
+    const entry = entries.find((e) => e.id === focus.entry)
+    if (!entry) return notify(`Time entry ${focus.entry} not found`, 'error')
+    setSelected(entry.id)
+  }, [focus, loadedFor, filter, entries, notify, onFocusDone])
+
+  // List view: day groups, newest day first, entries in time order within a day.
+  const listDays = useMemo(() => {
+    const m = new Map()
+    for (const e of entries) {
+      const k = dayKey(e.start)
+      if (!m.has(k)) m.set(k, [])
+      m.get(k).push(e)
+    }
+    return [...m.entries()].map(([key, list]) => {
+      list.sort((a, b) => a.start - b.start || a.id - b.id)
+      const slots = list.filter((e) => e.tracking_mode !== 'cluster')
+      return {
+        key,
+        list,
+        total: list.reduce((s, e) => s + e.duration, 0),
+        range: slots.length ? [Math.min(...slots.map((e) => e.start)), Math.max(...slots.map((e) => e.end))] : null,
+      }
+    })
+  }, [entries])
+
+  // Calendar view: the filter's days (the latest CALENDAR_MAX_DAYS of long timespans).
+  const calendarDays = useMemo(
+    () => daysToShow(filter, new Set(entries.map((e) => dayKey(e.start))), CALENDAR_MAX_DAYS + 1, { fromEnd: true }),
+    [filter, entries]
+  )
+  const truncated = calendarDays.length > CALENDAR_MAX_DAYS
+  const shownDays = truncated ? calendarDays.slice(1) : calendarDays
+
+  const total = entries.reduce((s, e) => s + e.duration, 0)
+
+  // Keyboard navigation follows the on-screen order of the current view.
+  const ordered = useMemo(() => {
+    if (view === 'list') return listDays.flatMap((d) => d.list)
+    const visible = new Set(shownDays)
+    return entries.filter((e) => visible.has(dayKey(e.start))).sort((a, b) => a.start - b.start || a.id - b.id)
+  }, [view, listDays, entries, shownDays])
+  const current = ordered.find((e) => e.id === selected) || null
+  useScrollIntoView(selected ? `e:${selected}` : null)
+
+  // A freshly loaded list (screen opened, filter changed) puts the cursor on its first entry,
+  // unless the cursor is already on a shown entry or a deep link is about to select one.
+  useEffect(() => {
+    if (loadedFor === null || focus?.entry) return
+    setSelected((sel) => (ordered.some((e) => e.id === sel) ? sel : (ordered[0]?.id ?? null)))
+  }, [loadedFor]) // only when a list arrives, not on every cursor move
+
+  // Checked entries that still exist (deleted ones drop out after a reload).
+  const checkedEntries = useMemo(() => entries.filter((e) => checked.has(e.id)).sort((a, b) => a.start - b.start), [entries, checked])
+  const checkedIds = useMemo(() => new Set(checkedEntries.map((e) => e.id)), [checkedEntries])
+  const check = (ids, on) =>
+    setChecked((prev) => {
+      const next = new Set(prev)
+      for (const id of ids) on ? next.add(id) : next.delete(id)
+      return next
+    })
+
+  const documentProblem = () => {
+    const customers = new Set(checkedEntries.map((e) => e.customer_id))
+    if (checkedEntries.length === 0) return 'Select time entries first (⌘/Ctrl-click them, ⌘/Ctrl+A or x).'
+    if (customers.has(null) || customers.has(undefined)) return 'Some selected entries belong to projects without a customer.'
+    if (customers.size > 1) return 'The selected entries belong to several customers.'
+    return null
+  }
+
+  const makeDocument = async (kind, invoice) => {
+    try {
+      await openDocument(
+        kind,
+        checkedEntries.map((e) => e.id),
+        invoice
+      )
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  const timesheet = () => {
+    const problem = documentProblem()
+    if (problem) return notify(problem, 'error')
+    makeDocument('timesheet')
+  }
+
+  const invoice = () => {
+    const problem = documentProblem()
+    if (problem) return notify(problem, 'error')
+    setModal({ invoice: true })
+  }
+
+  const createInvoice = (details) => {
+    saveInvoiceSettings({
+      taxRate: details.tax_rate,
+      paymentDays: Math.round((new Date(details.due_date) - new Date(details.date)) / 86_400_000),
+    })
+    setModal(null)
+    makeDocument('invoice', details)
+  }
+
+  // With exactly one project filtered, new entries default to it.
+  const newEntry = () => setModal({ defaults: { project_id: filter.projectIds.length === 1 ? filter.projectIds[0] : '' } })
+
+  const remove = async (entry) => {
+    const ok = await confirm({
+      title: 'Delete this time entry?',
+      message: `${entry.task_name} · ${entry.project_name} · ${fmtHM(entry.duration)}. This cannot be undone.`,
+    })
+    if (!ok) return
+    const ids = ordered.map((e) => e.id)
+    const next = step(ids, entry.id, 1)
+    setSelected(next !== entry.id ? next : step(ids, entry.id, -1))
+    try {
+      await api.entries.remove(entry.id)
+      notify('Time entry deleted')
+      refresh()
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+  }
+
+  // Calendar drag/resize: show the new times right away, then save; on failure reload.
+  // A resize changes the duration, so it asks first; cancelling puts the entry back.
+  const reschedule = async (entry, times) => {
+    setEntries((list) => list.map((e) => (e.id === entry.id ? { ...e, ...times } : e)))
+    setSelected(entry.id)
+    if (times.duration !== entry.duration) {
+      const clock = (unix) => toTimeInput(fromUnix(unix))
+      const ok = await confirm({
+        title: 'Change the duration?',
+        message: `${entry.task_name}: ${clock(times.start)}–${clock(times.end)}, duration ${fmtHM(entry.duration)} → ${fmtHM(times.duration)}.`,
+        confirmLabel: 'Change',
+        danger: false,
+      })
+      if (!ok) {
+        setEntries((list) => list.map((e) => (e.id === entry.id ? entry : e)))
+        return
+      }
+    }
+    try {
+      await api.entries.update(entry.id, { task_id: entry.task_id, note: entry.note, ...times })
+      const clock = (unix) => toTimeInput(fromUnix(unix))
+      notify(`${entry.task_name}: ${clock(times.start)}–${clock(times.end)} · ${fmtHM(times.duration)}`)
+    } catch (err) {
+      notify(err.message, 'error')
+    }
+    refresh()
+  }
+
+  const next = () => setSelected(step(ordered.map((e) => e.id), selected, 1))
+  const prev = () => setSelected(step(ordered.map((e) => e.id), selected, -1))
+  useHotkeys({
+    j: next,
+    k: prev,
+    ArrowDown: next,
+    ArrowUp: prev,
+    // Selecting never opens a dialog; editing is explicit.
+    e: () => current && setModal({ item: current }),
+    // Esc clears the document selection first, then the cursor.
+    Escape: () => (checkedIds.size > 0 ? setChecked(new Set()) : setSelected(null)),
+    c: newEntry,
+    d: () => current && setModal({ copyOf: current }),
+    '#': () => current && remove(current),
+    v: () => setView(view === 'list' ? 'calendar' : 'list'),
+    // Selecting entries for documents: ⌘/Ctrl+A or * a all shown, x the one under the cursor,
+    // * n none (⌘/Ctrl-clicks are handled by the views).
+    'Mod+a': () => check(
+      ordered.map((e) => e.id),
+      true
+    ),
+    x: () => current && check([current.id], !checkedIds.has(current.id)),
+    '* a': () => check(
+      ordered.map((e) => e.id),
+      true
+    ),
+    '* n': () => setChecked(new Set()),
+    s: () => {
+      if (current) {
+        if (timer.running && timer.task_id === current.task_id) onStop()
+        else onStart(current.task_id)
+      } else if (timer.running) onStop()
+    },
+  })
+
+  const viewProps = {
+    selectedId: selected,
+    onSelect: setSelected,
+    onOpen: (e) => setModal({ item: e }),
+    checkedIds,
+    onCheck: check,
+  }
+
+  return (
+    <div className="screen wide">
+      <Filters filter={filter} setFilter={setFilter} version={version}>
+        <div className="segmented" role="group" aria-label="View">
+          {VIEWS.map((v) => (
+            <button key={v} className="small" aria-pressed={view === v} title="Switch view (v)" onClick={() => setView(v)}>
+              {v === 'list' ? <List /> : <Calendar />}
+              {v === 'list' ? 'List' : 'Calendar'}
+            </button>
+          ))}
+        </div>
+        <a className="button small" href={api.exportURL(filterParams(filter))}>
+          <Download />
+          Export
+        </a>
+        <button className="small primary" onClick={newEntry}>
+          <Plus />
+          Entry
+        </button>
+      </Filters>
+
+      <div className="page-head">
+        <h1>Time entries</h1>
+        <span className="muted">{entries.length} entr{entries.length === 1 ? 'y' : 'ies'}</span>
+        <span className="spacer" />
+        <span className="hm big">{fmtHM(total)}</span>
+      </div>
+
+      {checkedEntries.length > 0 && (
+        <SelectionBar entries={checkedEntries} onTimesheet={timesheet} onInvoice={invoice} onClear={() => setChecked(new Set())} />
+      )}
+
+      {view === 'list' ? (
+        <>
+          {listDays.length === 0 && <div className="empty">No time entries in this timespan.</div>}
+          <EntryList days={listDays} {...viewProps} />
+        </>
+      ) : (
+        <>
+          {truncated && <div className="notice">Showing the last {CALENDAR_MAX_DAYS} days of this timespan.</div>}
+          {shownDays.length === 0 ? (
+            <div className="empty">No time entries in this timespan.</div>
+          ) : (
+            <EntryCalendar days={shownDays} entries={entries} onReschedule={reschedule} {...viewProps} />
+          )}
+        </>
+      )}
+
+      {modal?.invoice && (
+        <InvoiceDialog
+          count={checkedEntries.length}
+          customer={checkedEntries[0]?.customer_name}
+          customerId={checkedEntries[0]?.customer_id}
+          onSubmit={createInvoice}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal && !modal.invoice && (
+        <EntryForm item={modal.item} copyOf={modal.copyOf} defaults={modal.defaults} onSaved={refresh} onClose={() => setModal(null)} />
+      )}
+    </div>
+  )
+}

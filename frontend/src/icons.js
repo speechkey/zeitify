@@ -1,0 +1,28 @@
+// The Iconoir icons (https://iconoir.com) used in the app, in one place. Sizes and stroke width are
+// set once by <IconoirProvider> in main.jsx; icons take the text color (currentColor).
+export {
+  Archive,
+  Calendar,
+  Clock,
+  Download,
+  EditPencil,
+  Folder,
+  Group,
+  KanbanBoard,
+  KeyCommand,
+  Link,
+  List,
+  NavArrowDown,
+  NavArrowRight,
+  OpenNewWindow,
+  PlaySolid,
+  Plus,
+  Printer,
+  Refresh,
+  Square,
+  StatsReport,
+  Table,
+  Trash,
+  Upload,
+  Xmark,
+} from 'iconoir-react'

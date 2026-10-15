@@ -1,0 +1,43 @@
+# Zeitify configuration (integrations). Copy to zeitify.yaml and adjust.
+# Start the backend with -config zeitify.yaml (default: ./zeitify.yaml if it exists).
+# ${VAR} is replaced by the environment variable VAR; keep secrets out of this file.
+
+integrations:
+  # Jira Cloud (*.atlassian.net). Instance name: referenced in "projects" and shown in the UI.
+  jira-baywa:
+    type: jira-cloud
+    url: https://baywa.atlassian.net
+    email: you@example.com                  # Atlassian account
+    api_token: ${JIRA_BAYWA_TOKEN}          # https://id.atlassian.com/manage-profile/security/api-tokens
+    # label: Jira issue                     # how the task reference is called in the UI
+    # timeout: 15s
+    metadata:                               # task metadata key → path in the Jira issue JSON
+      summary: fields.summary               # used as issue_summary in timesheets
+      status: fields.status.name
+      assignee: fields.assignee.displayName
+      components: fields.components.name   # lists are joined with ", "
+      # description: fields.description    # rich text is converted to plain text
+      # epic: fields.customfield_10014      # custom fields by id
+
+  # Jira Server / Data Center (on-premise).
+  # jira-intern:
+  #   type: jira-server
+  #   url: https://jira.example.com
+  #   auth:
+  #     type: token                         # personal access token (Jira 8.14+)
+  #     token: ${JIRA_INTERN_TOKEN}
+  #     # type: basic                       # or username + password
+  #     # user: you
+  #     # password: ${JIRA_INTERN_PASSWORD}
+  #   # ca_file: /config/company-ca.pem     # trust an internal certificate authority (PEM)
+  #   # insecure_skip_verify: false         # last resort for broken certificates
+  #   metadata:
+  #     summary: fields.summary
+  #     status: fields.status.name
+
+# Which projects use which integration (by name, case-insensitive, or project_id).
+projects:
+  - project: Freelance
+    integration: jira-baywa
+  # - project_id: 7
+  #   integration: jira-intern
