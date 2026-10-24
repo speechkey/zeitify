@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -782,6 +783,20 @@ func TestStorageHint(t *testing.T) {
 	}
 	if plain := withStorageHint(errors.New("no such table"), "x"); plain.Error() != "no such table" {
 		t.Fatalf("unrelated error changed: %v", plain)
+	}
+
+	// A fresh install whose data directory is missing or not writable (bind mount owned by root).
+	missing := filepath.Join(t.TempDir(), "nope", "zeitify.db")
+	if _, err := openDB(missing); err == nil || !strings.Contains(err.Error(), "does not exist") || !strings.Contains(err.Error(), "chown") {
+		t.Fatalf("missing directory: %v", err)
+	}
+	if os.Getuid() != 0 { // root can write anywhere
+		dir := t.TempDir()
+		os.Chmod(dir, 0o555)
+		defer os.Chmod(dir, 0o755)
+		if _, err := openDB(filepath.Join(dir, "zeitify.db")); err == nil || !strings.Contains(err.Error(), "not writable") {
+			t.Fatalf("read-only directory: %v", err)
+		}
 	}
 }
 

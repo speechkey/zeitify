@@ -5,6 +5,8 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -103,5 +105,33 @@ func withStorageHint(err error, path string) error {
 			"(Docker: docker system df; docker run --rm -v zeitify-data:/data busybox df -h /data). "+
 			"Bind mounts on network filesystems can cause this too; use a named volume", err, path)
 	}
+	if strings.Contains(msg, "unable to open database file") {
+		if problem := dirProblem(filepath.Dir(path)); problem != "" {
+			return fmt.Errorf("%w\n  %s. The database %s needs a directory this process (uid %d, gid %d) can write to: "+
+				"chown -R %d:%d on that directory, or with Docker run the container as the directory's owner "+
+				"(compose: user: \"<uid>:<gid>\")", err, problem, path, os.Getuid(), os.Getgid(), os.Getuid(), os.Getgid())
+		}
+	}
 	return err
+}
+
+// dirProblem says why the database directory can't be used ("" if it seems fine): missing, not a
+// directory, or not writable (checked by creating a file, which also covers ACLs and read-only mounts).
+func dirProblem(dir string) string {
+	st, err := os.Stat(dir)
+	switch {
+	case errors.Is(err, os.ErrNotExist):
+		return fmt.Sprintf("The directory %s does not exist", dir)
+	case err != nil:
+		return fmt.Sprintf("The directory %s is not accessible (%v)", dir, err)
+	case !st.IsDir():
+		return fmt.Sprintf("%s is not a directory", dir)
+	}
+	f, err := os.CreateTemp(dir, ".zeitify-write-test-*")
+	if err != nil {
+		return fmt.Sprintf("The directory %s is not writable", dir)
+	}
+	f.Close()
+	os.Remove(f.Name())
+	return ""
 }

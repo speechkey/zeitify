@@ -205,6 +205,8 @@ You can also use plain Compose commands: `docker compose ps`, `docker compose lo
 
 Run `./deploy.sh diagnose` at any time for the same checks.
 
+- **`unable to open database file (14)` on a fresh start.** The app can't create its database: the data directory is missing or not writable for the app's user. The image runs as uid 65532. Named volumes get the right owner automatically, but a bind mount such as `/volume1/…/data:/data` doesn't. Fix it with `sudo chown -R 65532:65532 <dir>`, or run the container as the directory's owner (`user: "<uid>:<gid>"` in the compose file; find the ids with `id` on the host). The log line below the error names the directory and the uid.
+
 ### Configuration (`.env`)
 
 | Variable | Default | Meaning |
