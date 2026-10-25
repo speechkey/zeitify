@@ -1,8 +1,8 @@
 services:
   zeitify:
     hostname: zeitify.lan
-    image: zeitify:0.0.1
-    command: ["-addr", ":80"]
+    container_name: zeitify
+    image: ghcr.io/speechkey/zeitify:0.0.3
     volumes:
       - /volume1/homes/ihome/zeitify/data:/data
     restart: unless-stopped
@@ -14,7 +14,7 @@ services:
         max-file: "3"
     networks:
       iot-containers:
-        mac_address: "ca:82:f0:91:fa:87"
+        ipv4_address: 192.168.4.131
 networks:
   iot-containers:
     external: true
