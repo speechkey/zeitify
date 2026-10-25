@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import { CategoryForm, ProjectForm, TaskForm } from '../components/forms'
-import { CustomersDialog } from '../components/customers'
 import { step, useHotkeys, useScrollIntoView } from '../hotkeys'
-import { Archive, EditPencil, Group, NavArrowDown, NavArrowRight, PlaySolid, Plus, Refresh, Square } from '../icons'
+import { Archive, EditPencil, NavArrowDown, NavArrowRight, PlaySolid, Plus, Refresh, Square } from '../icons'
 import { pluginFor } from '../integrations'
 import { fmtClock, fmtHM, timeAgo, useNow } from '../utils'
 
@@ -142,31 +141,52 @@ export default function Projects({ version, refresh, timer, onStart, onStop, not
 
   const next = () => setSelected(step(rows.map((r) => r.key), selected, 1))
   const prev = () => setSelected(step(rows.map((r) => r.key), selected, -1))
+  // c: a new task in the project under the cursor (or the project of the task under it);
+  // on a category or with no cursor, a new project.
+  const taskProject =
+    current?.kind === 'project' ? current.item : current?.kind === 'task' ? projects.find((p) => p.id === current.item.project_id) : null
+  const newProject = () => {
+    const categoryId = current?.kind === 'category' ? current.item?.id : undefined
+    setModal({ kind: 'project', defaults: categoryId ? { category_id: categoryId } : undefined })
+  }
+  const create = () => {
+    if (!taskProject) return newProject()
+    setOpenProjects((prev) => new Set(prev).add(taskProject.id)) // show where the task will appear
+    setModal({ kind: 'task', defaults: { project_id: taskProject.id } })
+  }
+  const timerTask = current?.kind === 'task' ? current.item : null
+  const stopsTimer = timerTask ? timer.running && timer.task_id === timerTask.id : timer.running
+  const expandable = current?.kind === 'category' || current?.kind === 'project'
+  const name = current?.item?.name
+  const expand = { run: () => current && toggleRow(current), label: 'Expand or collapse', detail: name, enabled: expandable }
+
+  // Labelled bindings are also actions in the command palette (⌘P).
   useHotkeys({
     j: next,
     k: prev,
     ArrowDown: next,
     ArrowUp: prev,
-    o: () => current && toggleRow(current),
-    Enter: () => current && toggleRow(current),
+    o: expand,
+    Enter: expand,
     // Selecting never opens a dialog; editing is explicit.
-    e: () => current && editModal(current),
+    e: { run: () => current && editModal(current), label: `Edit ${current?.kind ?? ''}`.trim(), detail: name, enabled: Boolean(current?.item) },
     Escape: () => setSelected(null),
-    // c: a new task in the project under the cursor (or the project of the task under it);
-    // on a category or with no cursor, a new project.
-    c: () => {
-      const projectId = current?.kind === 'project' ? current.item.id : current?.kind === 'task' ? current.item.project_id : null
-      if (projectId) {
-        setOpenProjects((prev) => new Set(prev).add(projectId)) // show where the task will appear
-        return setModal({ kind: 'task', defaults: { project_id: projectId } })
-      }
-      const categoryId = current?.kind === 'category' ? current.item?.id : undefined
-      setModal({ kind: 'project', defaults: categoryId ? { category_id: categoryId } : undefined })
+    c: taskProject ? { run: create, label: 'New task', detail: taskProject.name } : { run: create, label: 'New project' },
+    '@new-project': { run: newProject, label: 'New project' },
+    y: {
+      run: () => current && toggleArchive(current),
+      label: current?.item?.archived ? `Unarchive ${current.kind}` : `Archive ${current?.kind ?? ''}`.trim(),
+      detail: name,
+      enabled: Boolean(current?.item),
     },
-    y: () => current && toggleArchive(current),
-    s: () => {
-      if (current?.kind === 'task') toggleTimer(current.item)
-      else if (timer.running) onStop()
+    s: {
+      run: () => {
+        if (timerTask) toggleTimer(timerTask)
+        else if (timer.running) onStop()
+      },
+      label: stopsTimer ? 'Stop the timer' : 'Start the timer',
+      detail: timerTask?.name ?? timer.task_name,
+      enabled: Boolean(timerTask) || timer.running,
     },
   })
 
@@ -234,10 +254,6 @@ export default function Projects({ version, refresh, timer, onStart, onStop, not
           <Archive />
           {showArchived ? 'Hide archived' : 'Show archived'}
           {archivedCount > 0 && <span className="count">{archivedCount}</span>}
-        </button>
-        <button onClick={() => setModal({ kind: 'customers' })}>
-          <Group />
-          Customers
         </button>
         <button onClick={() => setModal({ kind: 'category' })}>
           <Plus />
@@ -381,7 +397,6 @@ export default function Projects({ version, refresh, timer, onStart, onStop, not
         })}
       </div>
 
-      {modal?.kind === 'customers' && <CustomersDialog onClose={closeModal} onChanged={refresh} notify={notify} />}
       {modal?.kind === 'category' && <CategoryForm item={modal.item} {...formProps} />}
       {modal?.kind === 'project' && <ProjectForm item={modal.item} defaults={modal.defaults} {...formProps} />}
       {modal?.kind === 'task' && <TaskForm item={modal.item} defaults={modal.defaults} {...formProps} />}

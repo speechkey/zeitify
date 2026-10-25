@@ -26,19 +26,21 @@ type Customer struct {
 	// date), and the counter of the next invoice.
 	InvoiceNumberFormat string `json:"invoice_number_format"`
 	NextInvoiceNumber   int64  `json:"next_invoice_number"`
+	// Used when neither the project nor the task has a rate; nil means none.
+	HourlyRate *float64 `json:"hourly_rate"`
 
 	ProjectCount int64 `json:"project_count"` // computed, read-only
 }
 
 const customerSelect = `
 	SELECT c.id, c.name, c.timesheet_template, c.invoice_template, c.invoice_number_format, c.next_invoice_number,
-	       (SELECT COUNT(*) FROM projects p WHERE p.customer_id = c.id)
+	       c.hourly_rate, (SELECT COUNT(*) FROM projects p WHERE p.customer_id = c.id)
 	FROM customers c`
 
 func scanCustomer(s interface{ Scan(...any) error }) (Customer, error) {
 	var c Customer
 	err := s.Scan(&c.ID, &c.Name, &c.TimesheetTemplate, &c.InvoiceTemplate, &c.InvoiceNumberFormat,
-		&c.NextInvoiceNumber, &c.ProjectCount)
+		&c.NextInvoiceNumber, &c.HourlyRate, &c.ProjectCount)
 	return c, err
 }
 
@@ -87,6 +89,9 @@ func decodeCustomer(r *http.Request) (Customer, error) {
 	if c.NextInvoiceNumber < 1 {
 		return c, badRequest("next invoice number must be 1 or more")
 	}
+	if err := nonNegative("hourly_rate", c.HourlyRate); err != nil {
+		return c, err
+	}
 	// Reject templates that don't parse, so mistakes show up when saving, not when rendering.
 	for label, tmpl := range map[string]string{"timesheet": c.TimesheetTemplate, "invoice": c.InvoiceTemplate} {
 		if _, err := parseTemplate(tmpl, ""); err != nil {
@@ -103,9 +108,10 @@ func (a *App) createCustomer(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	res, err := a.db.Exec(`
-		INSERT INTO customers (name, timesheet_template, invoice_template, invoice_number_format, next_invoice_number)
-		VALUES (?, ?, ?, ?, ?)`,
-		c.Name, c.TimesheetTemplate, c.InvoiceTemplate, c.InvoiceNumberFormat, c.NextInvoiceNumber)
+		INSERT INTO customers (name, timesheet_template, invoice_template, invoice_number_format, next_invoice_number,
+		                       hourly_rate)
+		VALUES (?, ?, ?, ?, ?, ?)`,
+		c.Name, c.TimesheetTemplate, c.InvoiceTemplate, c.InvoiceNumberFormat, c.NextInvoiceNumber, c.HourlyRate)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -127,9 +133,9 @@ func (a *App) updateCustomer(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := checkAffected(a.db.Exec(`
 		UPDATE customers SET name = ?, timesheet_template = ?, invoice_template = ?, invoice_number_format = ?,
-		       next_invoice_number = ?
+		       next_invoice_number = ?, hourly_rate = ?
 		WHERE id = ?`,
-		c.Name, c.TimesheetTemplate, c.InvoiceTemplate, c.InvoiceNumberFormat, c.NextInvoiceNumber, id)); err != nil {
+		c.Name, c.TimesheetTemplate, c.InvoiceTemplate, c.InvoiceNumberFormat, c.NextInvoiceNumber, c.HourlyRate, id)); err != nil {
 		writeErr(w, err)
 		return
 	}

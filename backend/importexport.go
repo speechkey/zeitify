@@ -407,12 +407,13 @@ func (a *App) exportCSV(w http.ResponseWriter, r *http.Request) {
 	where, args := f.where()
 	rows, err := a.db.Query(`
 		SELECT e.start_at, e.end_at, e.duration, e.note, COALESCE(c.name, ''), p.name, t.name,
-		       COALESCE(t.hourly_rate, p.hourly_rate), t.rounding_minutes, t.rounding_method, t.billable,
+		       COALESCE(t.hourly_rate, p.hourly_rate, cu.hourly_rate), t.rounding_minutes, t.rounding_method, t.billable,
 		       COALESCE(p.tracking_mode, 'slot')
 		FROM time_entries e
 		JOIN tasks t ON t.id = e.task_id
 		JOIN projects p ON p.id = t.project_id
-		LEFT JOIN categories c ON c.id = p.category_id`+where+`
+		LEFT JOIN categories c ON c.id = p.category_id
+		LEFT JOIN customers cu ON cu.id = p.customer_id`+where+`
 		ORDER BY e.start_at, e.id`, args...)
 	if err != nil {
 		writeErr(w, err)

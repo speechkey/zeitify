@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import Modal from './Modal'
 import { useConfirm } from './Confirm'
@@ -184,6 +184,7 @@ export function ProjectForm({ item, defaults, onSaved, onClose }) {
     archived: f.archived,
   })
 
+  const customerRate = customers.find((c) => String(c.id) === f.customer_id)?.hourly_rate ?? null
   return (
     <FormShell
       title={item ? 'Edit project' : 'New project'}
@@ -235,7 +236,15 @@ export function ProjectForm({ item, defaults, onSaved, onClose }) {
         </label>
         <label>
           Default hourly rate
-          <input type="number" min="0" step="0.01" value={f.hourly_rate} onChange={(e) => set({ hourly_rate: e.target.value })} />
+          <input
+            type="number"
+            min="0"
+            step="0.01"
+            value={f.hourly_rate}
+            placeholder={customerRate != null ? `${customerRate} (customer)` : undefined}
+            onChange={(e) => set({ hourly_rate: e.target.value })}
+          />
+          {customerRate != null && <small className="hint">Empty: tasks without a rate use the customer's.</small>}
         </label>
       </div>
       <div className="row">
@@ -423,7 +432,7 @@ export function TaskForm({ item: initialItem, defaults, onSaved, onClose, notify
         <label>
           Hourly rate
           <input type="number" min="0" step="0.01" value={f.hourly_rate} onChange={(e) => set({ hourly_rate: e.target.value })} />
-          <small className="hint">Invoices use the project's rate; this one only when the project has none.</small>
+          <small className="hint">Invoices use the project's rate; this one only when the project has none, the customer's when neither has one.</small>
         </label>
       </div>
       <label>
@@ -480,11 +489,20 @@ export function EntryForm({ item, copyOf, defaults, onSaved, onClose }) {
     note: source?.note || '',
   }))
   const [error, run, setError] = useSaver(onSaved, onClose)
+  const refs = { project: useRef(null), task: useRef(null), date: useRef(null), duration: useRef(null) }
 
   useEffect(() => {
     api.projects.list().then(setProjects)
     api.tasks.list().then(setTasks)
   }, [])
+
+  // Start where the user most likely types: a new entry at the project (or the task, when the
+  // project is preset), a duplicate at the date (usually another day), an edit at the duration.
+  useEffect(() => {
+    const field = item ? 'duration' : copyOf ? 'date' : f.project_id ? 'task' : 'project'
+    refs[field].current?.focus()
+    if (field === 'duration') refs.duration.current?.select() // typing replaces it
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const project = projects.find((p) => String(p.id) === f.project_id)
   const cluster = project?.tracking_mode === 'cluster'
@@ -554,7 +572,15 @@ export function EntryForm({ item, copyOf, defaults, onSaved, onClose }) {
       <div className="row">
         <label>
           Project
-          <select required value={f.project_id} onChange={(e) => setF({ ...f, project_id: e.target.value, task_id: '' })}>
+          <select
+            ref={refs.project}
+            required
+            value={f.project_id}
+            onChange={(e) => {
+              setF({ ...f, project_id: e.target.value, task_id: '' })
+              refs.task.current?.focus() // next: pick the task
+            }}
+          >
             <option value="" disabled>Select a project</option>
             {selectable(projects, f.project_id).map((p) => (
               <option key={p.id} value={p.id}>{p.name}</option>
@@ -563,7 +589,7 @@ export function EntryForm({ item, copyOf, defaults, onSaved, onClose }) {
         </label>
         <label>
           Task *
-          <select required value={f.task_id} onChange={(e) => set({ task_id: e.target.value })}>
+          <select ref={refs.task} required value={f.task_id} onChange={(e) => set({ task_id: e.target.value })}>
             <option value="" disabled>Select a task</option>
             {projectTasks.map((t) => (
               <option key={t.id} value={t.id}>{t.name}</option>
@@ -574,7 +600,7 @@ export function EntryForm({ item, copyOf, defaults, onSaved, onClose }) {
       <div className="row">
         <label>
           Date *
-          <input type="date" required value={f.date} onChange={(e) => set({ date: e.target.value })} />
+          <input ref={refs.date} type="date" required value={f.date} onChange={(e) => set({ date: e.target.value })} />
         </label>
         {!cluster && (
           <>
@@ -590,7 +616,7 @@ export function EntryForm({ item, copyOf, defaults, onSaved, onClose }) {
         )}
         <label>
           Duration *
-          <input required placeholder="h:mm" value={f.duration} onChange={(e) => set({ duration: e.target.value })} />
+          <input ref={refs.duration} required placeholder="h:mm" value={f.duration} onChange={(e) => set({ duration: e.target.value })} />
         </label>
       </div>
       <label>

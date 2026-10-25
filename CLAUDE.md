@@ -25,7 +25,7 @@ cd backend  && go run . -db /tmp/x.db -addr :8099 -static ../frontend/dist   # f
   - When the health check fails, `diagnose` checks the app from inside the container network (busybox `wget` with `--network container:<id>`). That separates "the app is broken" from "the host port doesn't reach it", e.g. another listener on `127.0.0.1:<port>`, which a user hit on macOS.
   - The server handles SIGTERM with `http.Server.Shutdown`, and `defer db.Close()` checkpoints the WAL. Keep `main` returning normally rather than calling `log.Fatal` after startup, or the deferred close is skipped.
 - `deploy.sh` can't be run for real without Docker. Check it with `bash -n`, then dry-run it with a stub `docker` script early in `PATH` that logs its arguments, plus a real backend on `ZEITIFY_PORT` for the health check.
-- CI: `.github/workflows/docker.yml` builds amd64 + arm64 on every push/PR and pushes to GHCR only for git tags (user decision). The Dockerfile's build stages use `--platform=$BUILDPLATFORM` and cross-compile with `TARGETOS`/`TARGETARCH`; keep it that way so arm64 isn't emulated. Check workflow edits with `actionlint`.
+- CI: `.github/workflows/docker.yml` builds amd64 + arm64 on every push/PR and pushes to GHCR only for git tags (user decision). The Dockerfile's build stages use `--platform=$BUILDPLATFORM` and cross-compile with `TARGETOS`/`TARGETARCH`; keep it that way so arm64 isn't emulated. Check workflow edits with `actionlint`. Building therefore needs BuildKit/buildx; the legacy builder leaves `$BUILDPLATFORM` empty (`failed to parse platform : ""`, hit by the user), so `deploy.sh` checks for `docker buildx` before building (`require_buildx`).
 - `harness/` is a separate agent-tooling image, unrelated to the app, and is excluded in `.dockerignore`.
 
 ## Raycast extension (`raycast/`)
@@ -94,7 +94,7 @@ await p.screenshot({ path: 'projects.png', fullPage: true })
 console.log('errors:', errs); await b.close()
 ```
 
-The screen is in the URL hash (`#projects`, `#entries`, `#analytics`), so `page.goto(url + '#analytics')` navigates between screens.
+The screen is in the URL hash (`#customers`, `#projects`, `#entries`, `#analytics`), so `page.goto(url + '#analytics')` navigates between screens.
 
 ## Code conventions
 
@@ -133,12 +133,13 @@ The screen is in the URL hash (`#projects`, `#entries`, `#analytics`), so `page.
   - Screens are containers: data, selection, dialogs, hotkeys and saving. Views in `components/` are presentational and get data and callbacks as props. Example: `screens/Entries.jsx` owns everything and renders `components/entries/EntryList` or `EntryCalendar`.
     - Put pure logic (math, layout) in plain modules such as `calendarMath.js` with vitest tests in `frontend/test/`. Tests run with `TZ=Europe/Berlin` (`vitest.config.js`).
     - Put interaction state machines in hooks such as `useCalendarDrag.js`.
-  - Calendar edits save through `onReschedule` in the Entries screen: an optimistic update, then PUT, then `refresh()`. A move needs ⌘/Ctrl held on press (user decision; a plain press only clicks) and keeps `duration`, which can differ from end − start because of timer rounding; a resize sets `duration` to the new length after an in-app confirmation (cancel restores the entry; user decision). In the entry dialog the duration is fixed while times move (user decision): start or duration → end = start + duration; end → start = end − duration (may move the date back a day).
+  - Calendar edits save through `onReschedule` in the Entries screen: an optimistic update, then PUT, then `refresh()`. A move needs ⌘/Ctrl held on press (user decision; a plain press only clicks) and keeps `duration`, which can differ from end − start because of timer rounding; a resize sets `duration` to the new length after an in-app confirmation (cancel restores the entry; user decision). In the entry dialog the duration is fixed while times move (user decision): start or duration → end = start + duration; end → start = end − duration (may move the date back a day). Initial focus in the entry dialog (user request): new → project (task when the project is preset; picking a project moves on to the task), duplicate → date, edit → duration with its text selected.
   - Browser-test drags with Playwright `page.mouse` (down, move with `steps`, up), then check the result through the API (`/api/entries/{id}`).
   - Keyboard shortcuts (Gmail-style) go through `useHotkeys` in `src/hotkeys.js`; never add your own `keydown` listeners.
     - Screens register with priority 1 and the app shell with 0, so a screen can override a global key (e.g. `s`).
     - The dispatcher already ignores keys while typing in fields, while a dialog (`aria-modal`) is open, and when Ctrl, Cmd or Alt is held.
     - When you add or change a shortcut, update `SHORTCUTS` (the `?` dialog) and the README table.
+    - Command palette (⌘P/Ctrl+P, user request; `components/CommandPalette.jsx`, search in `palette.js`): it lists the bindings that are `{ run, label, detail, enabled }` objects instead of plain handlers, merges bindings with the same label (`o` / `Enter`), and hides `enabled: false` ones. Give every new user-facing shortcut a label; navigation keys (j/k, arrows, Esc) stay plain. `'@name'` keys are palette-only actions without a key. `Mod+p` is in `ANYWHERE`, so it also works while typing. The palette closes before running an action, so the action's own dialog doesn't open behind it.
     - User rule: selecting an item (click, `j`/`k`, deep link) must never open its edit dialog. Only `e` or a double-click edits; `o`/Enter only expand or collapse; `y` archives.
     - New list screens need `data-hk="<key>"` on rows, the `selected` class, and `useScrollIntoView`.
   - Theme follows the system: the light palette is on `:root`, and the dark palette (modelled on the reference screens: near-black background, `#2b2b2b` rows) overrides the same tokens under `@media (prefers-color-scheme: dark)`. Use the tokens (`--bg`, `--row`, `--control`, `--axis`, `--note`, `--ring-*` …) and never hard-code colors in component CSS. Screenshot UI changes with both `colorScheme: 'light'` and `'dark'`.
@@ -174,12 +175,12 @@ The screen is in the URL hash (`#projects`, `#entries`, `#analytics`), so `page.
   - PDF means the browser's print dialog, with no PDF library or Chromium in the image.
   - All arithmetic (rates, line amounts, VAT) happens in `documents.go`; templates only display.
     - Amounts are always shown hours (rounded to 2 decimals) × rate, so printed lines multiply out.
-    - The rate is the project's hourly rate (`COALESCE(p.hourly_rate, t.hourly_rate)`, decided by the user); a task's rate only applies when the project has none.
+    - The rate is the project's hourly rate (`COALESCE(p.hourly_rate, t.hourly_rate, cu.hourly_rate)`, decided by the user); a task's rate only applies when the project has none, and the customer's rate (user request) when neither has one. The CSV export's `rate` uses task → project → customer.
     - Each list of lines has matching totals: `totals` for `billable_lines`, `rate_totals` for `rates`.
     - Every number has a German twin under `de`.
     - The user's own templates (BayWa) live in `customer-templates/`, which is gitignored and holds personal data. Never publish it. Template data keys are a public contract (README table, `PLACEHOLDERS` in `components/customers.jsx`, tests): extend them but don't rename.
   - `projects.customer_id` has no SQL foreign key (migration 5); `checkCustomer` and `deleteCustomer` keep it consistent.
-  - On Time entries, the cursor (`selected`: j/k, ↓/↑, plain click) and the checked set (`checked`: ⌘/Ctrl-click, `x`, `* a`, `* n`, ⌘/Ctrl+A) are separate states. A plain click never checks (user decision). On load, Projects and Time entries put the cursor on the first item.
+  - On Time entries, the cursor (`selected`: j/k, ↓/↑, plain click) and the checked set (`checked`: ⌘/Ctrl-click, `x`, `* a`, `* n`, ⌘/Ctrl+A) are separate states. A plain click never checks (user decision). On load, Customers, Projects and Time entries put the cursor on the first item. Customers is its own screen and the first tab (user request); Projects stays the screen the app opens on without a hash.
   - Documents need entries of exactly one customer. The selection bar explains otherwise; the server checks too.
   - `openDocument` opens the tab synchronously before the request, so pop-up blockers allow it.
 - **Timer note:** set on start or with `PATCH /api/timer`. A non-empty note at stop replaces it; an empty one keeps it.

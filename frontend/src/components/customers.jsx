@@ -2,62 +2,7 @@ import { useEffect, useState } from 'react'
 import { api } from '../api'
 import Modal from './Modal'
 import { useConfirm } from './Confirm'
-import { EditPencil, Plus, Trash } from '../icons'
-
-/** List of customers with "+ Customer" and Edit; opened from the Projects page. */
-export function CustomersDialog({ onClose, onChanged, notify }) {
-  const [customers, setCustomers] = useState(null)
-  const [editing, setEditing] = useState(null) // { item? }
-
-  const load = () => api.customers.list().then(setCustomers).catch((err) => notify(err.message, 'error'))
-  useEffect(() => {
-    load()
-  }, [])
-
-  const saved = () => {
-    load()
-    onChanged()
-  }
-
-  if (editing) return <CustomerForm item={editing.item} onSaved={saved} onClose={() => setEditing(null)} />
-
-  return (
-    <Modal title="Customers" onClose={onClose}>
-      <div className="customers">
-        {customers === null ? (
-          <div className="muted">Loading…</div>
-        ) : customers.length === 0 ? (
-          <div className="empty small">
-            No customers yet. A customer holds the templates for timesheets and invoices of its projects.
-          </div>
-        ) : (
-          <ul className="customer-list">
-            {customers.map((c) => (
-              <li key={c.id}>
-                <span className="customer-name">{c.name}</span>
-                <span className="muted small-text">
-                  {c.project_count} project{c.project_count === 1 ? '' : 's'}
-                </span>
-                <span className="spacer" />
-                <button className="small ghost icon-only" title="Edit customer" aria-label="Edit" onClick={() => setEditing({ item: c })}>
-                  <EditPencil />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="form-actions">
-          <span className="muted small-text">Assign customers to projects in the project settings.</span>
-          <span className="spacer" />
-          <button className="primary" onClick={() => setEditing({})}>
-            <Plus />
-            Customer
-          </button>
-        </div>
-      </div>
-    </Modal>
-  )
-}
+import { Trash } from '../icons'
 
 const PLACEHOLDERS = [
   ['{{customer.name}}', 'customer name'],
@@ -77,7 +22,7 @@ const PLACEHOLDERS = [
 ]
 
 /** Same rules as the backend's formatInvoiceNumber, for the live preview in the form. */
-function previewInvoiceNumber(format, counter, date = new Date()) {
+export function previewInvoiceNumber(format, counter, date = new Date()) {
   const pad = (v, n) => String(v).padStart(n, '0')
   return format
     .replace(/\{(n+)\}/g, (_, n) => pad(counter, n.length))
@@ -86,9 +31,10 @@ function previewInvoiceNumber(format, counter, date = new Date()) {
     .replaceAll('{mm}', pad(date.getMonth() + 1, 2))
 }
 
-/** Name, invoice numbering and the two HTML templates. New customers start from the built-in defaults. */
+/** Name, hourly rate, invoice numbering and the two HTML templates. New customers start from the built-in defaults. */
 export function CustomerForm({ item, onSaved, onClose }) {
   const [name, setName] = useState(item?.name || '')
+  const [rate, setRate] = useState(item?.hourly_rate == null ? '' : String(item.hourly_rate))
   const [numbering, setNumbering] = useState({
     format: item?.invoice_number_format || '{yyyy}-{nnn}',
     next: String(item?.next_invoice_number ?? 1),
@@ -128,6 +74,7 @@ export function CustomerForm({ item, onSaved, onClose }) {
     // Store "" for templates identical to the default, so future default improvements apply.
     const body = {
       name,
+      hourly_rate: rate === '' ? null : Number(rate),
       invoice_number_format: numbering.format,
       next_invoice_number: Number(numbering.next),
       timesheet_template: templates.timesheet_template === defaults?.timesheet_template ? '' : templates.timesheet_template,
@@ -177,10 +124,17 @@ export function CustomerForm({ item, onSaved, onClose }) {
           }
         }}
       >
-        <label>
-          Name *
-          <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
-        </label>
+        <div className="row">
+          <label>
+            Name *
+            <input autoFocus required value={name} onChange={(e) => setName(e.target.value)} />
+          </label>
+          <label>
+            Hourly rate
+            <input type="number" min="0" step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} />
+            <small className="hint">For entries whose project and task have no rate.</small>
+          </label>
+        </div>
         <div className="row">
           <label>
             Invoice number format

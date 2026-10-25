@@ -228,37 +228,51 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
 
   const next = () => setSelected(step(ordered.map((e) => e.id), selected, 1))
   const prev = () => setSelected(step(ordered.map((e) => e.id), selected, -1))
+  const selectAll = { run: () => check(ordered.map((e) => e.id), true), label: 'Select all shown entries', enabled: ordered.length > 0 }
+  const startStop = () => {
+    if (current) {
+      if (timer.running && timer.task_id === current.task_id) onStop()
+      else onStart(current.task_id)
+    } else if (timer.running) onStop()
+  }
+  const stopsTimer = current ? timer.running && timer.task_id === current.task_id : timer.running
+  const name = current && `${current.task_name} · ${fmtHM(current.duration)}`
+  const documents = checkedEntries.length > 0 && `${checkedEntries.length} selected`
+
+  // Labelled bindings are also actions in the command palette (⌘P).
   useHotkeys({
     j: next,
     k: prev,
     ArrowDown: next,
     ArrowUp: prev,
     // Selecting never opens a dialog; editing is explicit.
-    e: () => current && setModal({ item: current }),
+    e: { run: () => current && setModal({ item: current }), label: 'Edit time entry', detail: name, enabled: Boolean(current) },
     // Esc clears the document selection first, then the cursor.
     Escape: () => (checkedIds.size > 0 ? setChecked(new Set()) : setSelected(null)),
-    c: newEntry,
-    d: () => current && setModal({ copyOf: current }),
-    '#': () => current && remove(current),
-    v: () => setView(view === 'list' ? 'calendar' : 'list'),
+    c: { run: newEntry, label: 'New time entry' },
+    d: { run: () => current && setModal({ copyOf: current }), label: 'Duplicate time entry', detail: name, enabled: Boolean(current) },
+    '#': { run: () => current && remove(current), label: 'Delete time entry', detail: name, enabled: Boolean(current) },
+    v: { run: () => setView(view === 'list' ? 'calendar' : 'list'), label: view === 'list' ? 'Show calendar' : 'Show list' },
     // Selecting entries for documents: ⌘/Ctrl+A or * a all shown, x the one under the cursor,
     // * n none (⌘/Ctrl-clicks are handled by the views).
-    'Mod+a': () => check(
-      ordered.map((e) => e.id),
-      true
-    ),
-    x: () => current && check([current.id], !checkedIds.has(current.id)),
-    '* a': () => check(
-      ordered.map((e) => e.id),
-      true
-    ),
-    '* n': () => setChecked(new Set()),
-    s: () => {
-      if (current) {
-        if (timer.running && timer.task_id === current.task_id) onStop()
-        else onStart(current.task_id)
-      } else if (timer.running) onStop()
+    'Mod+a': selectAll,
+    x: {
+      run: () => current && check([current.id], !checkedIds.has(current.id)),
+      label: current && checkedIds.has(current.id) ? 'Unselect time entry' : 'Select time entry',
+      detail: name,
+      enabled: Boolean(current),
     },
+    '* a': selectAll,
+    '* n': { run: () => setChecked(new Set()), label: 'Clear the selection', detail: documents, enabled: checkedIds.size > 0 },
+    s: {
+      run: startStop,
+      label: stopsTimer ? 'Stop the timer' : 'Start the timer',
+      detail: current?.task_name ?? timer.task_name,
+      enabled: Boolean(current) || timer.running,
+    },
+    '@timesheet': { run: timesheet, label: 'Create timesheet', detail: documents, enabled: checkedEntries.length > 0 },
+    '@invoice': { run: invoice, label: 'Create invoice', detail: documents, enabled: checkedEntries.length > 0 },
+    '@export': { run: () => window.location.assign(api.exportURL(filterParams(filter))), label: 'Export CSV', detail: 'the shown timespan' },
   })
 
   const viewProps = {
@@ -271,22 +285,26 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
 
   return (
     <div className="screen wide">
-      <Filters filter={filter} setFilter={setFilter} version={version}>
-        <div className="segmented" role="group" aria-label="View">
-          {VIEWS.map((v) => (
-            <button key={v} className="small" aria-pressed={view === v} title="Switch view (v)" onClick={() => setView(v)}>
-              {v === 'list' ? <List /> : <Calendar />}
-              {v === 'list' ? 'List' : 'Calendar'}
-            </button>
-          ))}
-        </div>
-        <a className="button small" href={api.exportURL(filterParams(filter))}>
+      <Filters
+        filter={filter}
+        setFilter={setFilter}
+        version={version}
+        center={
+          <div className="segmented" role="group" aria-label="View">
+            {VIEWS.map((v) => (
+              <button key={v} className="small" aria-pressed={view === v} title="Switch view (v)" onClick={() => setView(v)}>
+                {v === 'list' ? <List /> : <Calendar />}
+                {v === 'list' ? 'List' : 'Calendar'}
+              </button>
+            ))}
+          </div>
+        }
+      >
+        <a className="button small icon-only" href={api.exportURL(filterParams(filter))} title="Export CSV" aria-label="Export CSV">
           <Download />
-          Export
         </a>
-        <button className="small primary" onClick={newEntry}>
+        <button className="small primary icon-only" onClick={newEntry} title="New time entry (c)" aria-label="New time entry">
           <Plus />
-          Entry
         </button>
       </Filters>
 

@@ -33,6 +33,20 @@ require() {
   command -v curl >/dev/null || die "curl is required for the health check"
 }
 
+# Without the buildx plugin, Compose falls back to the legacy builder, which doesn't set
+# $BUILDPLATFORM, and the Dockerfile's "FROM --platform=$BUILDPLATFORM" fails.
+require_buildx() {
+  docker buildx version >/dev/null 2>&1 && return
+  die "the docker buildx plugin is required to build the image (the legacy builder can't build it).
+  Docker Desktop includes it. Otherwise install it:
+    Debian/Ubuntu (Docker's apt repo): sudo apt-get install docker-buildx-plugin
+    Fedora/RHEL (Docker's repo):       sudo dnf install docker-buildx-plugin
+    Homebrew:                          brew install docker-buildx, then add
+                                       \"cliPluginsExtraDirs\": [\"$(brew --prefix 2>/dev/null || echo /opt/homebrew)/lib/docker/cli-plugins\"]
+                                       to ~/.docker/config.json
+  Check with: docker buildx version"
+}
+
 # Host address the app is published on (ZEITIFY_BIND), as reachable from this machine.
 health_host() {
   case "${ZEITIFY_BIND:-0.0.0.0}" in
@@ -122,6 +136,7 @@ backup() {
 
 deploy() {
   require
+  require_buildx
   # Remember the running version for rollback, then build the new one while the old one keeps serving.
   if docker image inspect "$IMAGE:latest" >/dev/null 2>&1; then
     docker tag "$IMAGE:latest" "$IMAGE:previous"

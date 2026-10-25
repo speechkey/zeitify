@@ -150,8 +150,9 @@ func (a *App) documentEntries(ids []int64) ([]docEntry, error) {
 	rows, err := a.db.Query(`
 		SELECT e.start_at, e.end_at, e.duration, e.note, t.name, p.name, COALESCE(c.name, ''),
 		       COALESCE(p.tracking_mode, 'slot') = 'cluster', t.billable,
-		       -- Documents bill the project's hourly rate; a task's own rate only when the project has none.
-		       COALESCE(p.hourly_rate, t.hourly_rate),
+		       -- Documents bill the project's hourly rate; a task's own rate only when the project has
+		       -- none, and the customer's when neither has one.
+		       COALESCE(p.hourly_rate, t.hourly_rate, cu.hourly_rate),
 		       p.customer_id, COALESCE(cu.name, ''), t.reference, t.metadata
 		FROM time_entries e
 		JOIN tasks t ON t.id = e.task_id

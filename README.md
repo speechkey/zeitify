@@ -36,8 +36,8 @@ A self-hosted time tracking app. You organize work as categories, then projects,
 - **Deep links:** URLs like `#projects?task=9` or `#entries?entry=123` open the app on a specific item (see [Deep links](#deep-links)).
 - **Integrations as plugins**, configured in `zeitify.yaml`. Two Jira plugins are built in, **Jira Cloud** and **Jira Server / Data Center** (on-premise). Tasks can reference a Jira issue, and configurable fields (summary, status, …) are fetched as task metadata; see [Integrations](#integrations).
 - **Raycast extension** (`raycast/`): one search prompt over tasks, projects, categories and notes, with start/stop, log time and open-in-browser actions, plus a menu bar timer. See [raycast/README.md](raycast/README.md).
-- **CSV import/export** in the semicolon-separated format described [below](#csv-format).
-- **Customers, timesheets and invoices.** Customers (Projects → **Customers**) have a name and two HTML templates: one for timesheets, one for invoices. Projects can be assigned to a customer.
+- **CSV import/export** in the semicolon-separated format described [below](#csv-format). Import runs from the command palette (⌘P / Ctrl+P → *Import CSV*); export from the download button on Time entries or the palette.
+- **Customers, timesheets and invoices.** Customers have their own screen, the first tab: one row per customer with its rate, next invoice number and tracked time, expandable to its projects (a click opens the project), plus a *No customer* group. A customer has a name, an optional hourly rate (used when neither the project nor the task has one) and two HTML templates: one for timesheets, one for invoices. Projects can be assigned to a customer.
   - On Time entries, a click only moves the cursor. ⌘/Ctrl-click selects an entry (again to unselect; on a day header the whole day), or use ⌘/Ctrl+A, `x` or `* a`. Selected entries get a thin green border, and the focused entry a thin dark one. `Esc` clears the selection.
   - **Timesheet** opens the customer's timesheet in a new tab.
   - **Invoice** asks for the invoice number, dates and VAT, then opens the invoice with the print dialog (Save as PDF).
@@ -47,11 +47,13 @@ A self-hosted time tracking app. You organize work as categories, then projects,
 
   | Keys | Action |
   |------|--------|
-  | `g` `p` / `g` `e` / `g` `a` | Go to Projects / Time entries / Analytics |
-  | `j` / `k`, `↓` / `↑` | Next / previous item in the list. When Projects or Time entries load, the cursor starts on the first item |
-  | `o` / `Enter` | Expand or collapse the selected category or project |
-  | `e` | Edit the selected item: category, project, task or entry (or double-click it) |
-  | `c` | Projects: new task in the project under the cursor (or the project of the task under it); on a category or with no cursor, new project. Time entries: new time entry |
+  | `⌘P` / `Ctrl+P` | Command palette: search the actions of the current screen by name or shortcut and run one with `Enter` or a click. Also works while typing in a field, and from the search button in the header |
+  | `g` `c` / `g` `p` / `g` `e` / `g` `a` | Go to Customers / Projects / Time entries / Analytics |
+  | `←` / `→` | Previous / next screen (Customers → Projects → Time entries → Analytics, wrapping around) |
+  | `j` / `k`, `↓` / `↑` | Next / previous item in the list. When Customers, Projects or Time entries load, the cursor starts on the first item |
+  | `o` / `Enter` | Expand or collapse the selected customer, category or project |
+  | `e` | Edit the selected item: customer, category, project, task or entry (or double-click it) |
+  | `c` | Customers: new customer. Projects: new task in the project under the cursor (or the project of the task under it); on a category or with no cursor, new project. Time entries: new time entry |
   | `d` | Duplicate the selected time entry: opens a new-entry dialog prefilled with its task, date, times, duration and note |
   | `s` | Start or stop the timer on the selected task or entry; with nothing selected, stop the running timer |
   | `y` | Archive or unarchive the selected category, project or task |
@@ -65,7 +67,9 @@ A self-hosted time tracking app. You organize work as categories, then projects,
   | `Esc` | Clear the selection / close a dialog |
   | `Ctrl+Enter` / `⌘+Enter` | Save the open dialog |
 
-  Selecting an item (click, or `j`/`k`/arrows) never opens its edit dialog; only `e` or a double-click does. Shortcuts are ignored while typing in a form field or while a dialog is open.
+  Selecting an item (click, or `j`/`k`/arrows) never opens its edit dialog; only `e` or a double-click does. Shortcuts are ignored while typing in a form field or while a dialog is open; only `⌘P` / `Ctrl+P` also works while typing.
+
+  The command palette only lists actions that apply right now (e.g. *Edit time entry* only with an entry under the cursor), names what they act on, and shows their shortcuts. It also has actions without a key: *Import CSV*, *Export CSV*, *New project*, and *Create timesheet* / *Create invoice* when entries are selected.
 
 ## Requirements
 
@@ -139,6 +143,7 @@ git tag v0.0.2 && git push origin v0.0.2
 ### Server requirements
 
 - Docker Engine with the Compose v2 plugin, version 2.24 or newer (`docker compose version`).
+- The buildx plugin (`docker buildx version`), included in Docker Desktop and in Docker's `docker-buildx-plugin` package. The Dockerfile uses `$BUILDPLATFORM`, which the legacy builder doesn't set; without buildx the build fails with `failed to parse platform : ""`, so `deploy.sh` checks for it first.
 - `curl` (used by `deploy.sh` to check that the app answers).
 - The project source on the server: a `git clone`, or a copy made with `rsync`/`scp`.
 
@@ -245,7 +250,7 @@ zeitify.example.com {
   ```
 
   Only restore a backup into an image that is the same version or newer. A newer image migrates the old database forward on start. An older image refuses to start on a newer schema.
-- For a portable, version-independent backup, use **Export** on Time entries (CSV), or run `curl -o zeitify.csv http://127.0.0.1:8080/api/export`.
+- For a portable, version-independent backup, use the export (download) button on Time entries (CSV), or run `curl -o zeitify.csv http://127.0.0.1:8080/api/export`.
 
 ### Moving from a plain `docker run` setup
 
@@ -309,7 +314,7 @@ backend/
 frontend/
   vite.config.js    dev proxy /api -> :8080
   src/
-    App.jsx         header, tabs (#projects/#entries/#analytics), timer bar, CSV import, toasts
+    App.jsx         header, tabs (#customers/#projects/#entries/#analytics), timer bar, CSV import, toasts
     api.js          fetch wrapper; sends X-Timezone on every request
     utils.js        hh:mm formatting, "time ago", timespan presets, useNow()
     hotkeys.js      keyboard shortcut dispatcher (useHotkeys) and the help list
@@ -317,11 +322,11 @@ frontend/
       entries/      the time entry views: EntryList, EntryCalendar, useCalendarDrag (pointer
                     drag), calendarMath (pure: snapping, overlap layout, drag results),
                     SelectionBar, InvoiceDialog, documents.js (opening rendered documents)
-      customers.jsx customer list and form (templates)
+      customers.jsx customer form (rate, numbering, templates)
     integrations/   frontend integration plugins: registry (register/pluginFor + generic fallback),
                     jira/ (jira-cloud, jira-server); index.js imports them
     icons.js        the Iconoir icons in use
-    screens/        Projects, Entries, Analytics
+    screens/        Customers, Projects, Entries, Analytics
     styles.css      light/dark theme via CSS variables
 ```
 
@@ -332,7 +337,7 @@ All tables live in one SQLite file. Timestamps are **unix seconds**. Durations a
 | Table          | Columns |
 |----------------|---------|
 | `categories`   | `id`, `name`*, `archived` |
-| `customers`    | `id`, `name`*, `timesheet_template`, `invoice_template` (HTML; empty = built-in default), `invoice_number_format` (e.g. `{n}/{yyyy}`), `next_invoice_number` |
+| `customers`    | `id`, `name`*, `timesheet_template`, `invoice_template` (HTML; empty = built-in default), `invoice_number_format` (e.g. `{n}/{yyyy}`), `next_invoice_number`, `hourly_rate` (fallback for entries whose project and task have none) |
 | `projects`     | `id`, `name`*, `category_id` → categories (SET NULL), `color`* (`#rgb`/`#rrggbb`), `due_date` (YYYY-MM-DD), `hourly_rate`, `planned_budget`, `planned_minutes`, `tracking_mode` (`slot`/`cluster`, NULL = slot), `copy_tasks_from` → projects, `customer_id` → customers, `archived` |
 | `tasks`        | `id`, `project_id`* → projects (CASCADE), `name`*, `due_date`, `hourly_rate`, `planned_minutes`, `rounding_minutes`, `rounding_method` (`down`/`nearest`/`up`), `billable`, `archived`, `reference` (e.g. a Jira key), `metadata` (JSON of fetched values), `metadata_synced_at` |
 | `time_entries` | `id`, `task_id`* → tasks (CASCADE), `start_at`*, `end_at`*, `duration`* (≥ 0), `note` |
@@ -419,6 +424,7 @@ The web app reads optional parameters after the screen name in the URL hash:
 
 | URL | Opens |
 |-----|-------|
+| `#customers?customer=3` | Customers, with that customer expanded and selected |
 | `#projects?task=9` | Projects, with the task's category and project expanded and the task selected |
 | `#projects?project=4` / `#projects?category=2` | that project or category, expanded and selected |
 | `#entries?entry=123` | Time entries for that entry's day, with the entry selected (`e` edits it) |
@@ -586,7 +592,7 @@ The values are prepared on the server:
 
 How amounts are calculated:
 - **What's charged:** every selected entry with a rate. Selecting entries for an invoice is the decision to bill them; the task's Billable flag is available to templates but doesn't filter.
-- **Rate:** the project's hourly rate. A task's own rate is used only when its project has no rate.
+- **Rate:** the project's hourly rate. A task's own rate is used only when its project has no rate, and the customer's rate only when neither has one.
 - **Line amounts:** shown hours (rounded to two decimals) × rate, rounded to cents. So "105,47 h × 110,00 = 11.601,70" always checks out on paper.
 - **Net:** the sum of the lines shown. Use `totals` with `billable_lines`, and `rate_totals` with `rates`.
 - **VAT:** net × VAT %.
@@ -621,7 +627,7 @@ Export writes these values for each column:
 - `type`: always `time`.
 - `date`, `day`, `start`, `end`: in the requested time zone. `start` and `end` are empty for cluster-mode projects.
 - `subtask`: always empty.
-- `rate`: the task's rate, or the project's if the task has none.
+- `rate`: the task's rate, or the project's if the task has none, or the customer's if neither has one.
 - `sum`: rate × hours, only for billable tasks.
 
 ## Database migrations
@@ -637,6 +643,7 @@ Schema changes are managed with [golang-migrate](https://github.com/golang-migra
 | 5 | `000005_customers` | `customers` table and `projects.customer_id`. There's no SQL foreign key because SQLite can't drop such a column in the down migration; the handlers enforce the link. |
 | 6 | `000006_task_references` | `reference`, `metadata`, `metadata_synced_at` on tasks (integrations) |
 | 7 | `000007_invoice_numbers` | `invoice_number_format` and `next_invoice_number` on customers |
+| 8 | `000008_customer_rate` | `hourly_rate` on customers (fallback rate) |
 
 ### Adding a migration
 

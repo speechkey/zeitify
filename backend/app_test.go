@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -870,6 +871,67 @@ func TestInvoiceUsesProjectRateWithoutBillableFlag(t *testing.T) {
 	call(t, srv, "POST", "/api/documents/invoice", map[string]any{"entry_ids": []int64{e.ID}, "invoice": map[string]any{"tax_rate": 19}}, &html)
 	if html != "1,50x110,00=165,00;196,35" {
 		t.Errorf("invoice = %q", html)
+	}
+}
+
+func TestCustomerRateFallback(t *testing.T) {
+	_, srv := newTestServer(t)
+	if code := call(t, srv, "POST", "/api/customers", map[string]any{"name": "X", "hourly_rate": -1}, nil); code != 400 {
+		t.Errorf("negative rate: %d", code)
+	}
+	var cu Customer
+	call(t, srv, "POST", "/api/customers", map[string]any{"name": "ACME", "hourly_rate": 90,
+		"invoice_template": "{{#billable_lines}}{{task}}={{de.rate}};{{/billable_lines}}"}, &cu)
+	if cu.HourlyRate == nil || *cu.HourlyRate != 90 {
+		t.Fatalf("created rate = %v", cu.HourlyRate)
+	}
+	project := func(rate any) int64 {
+		var p Project
+		call(t, srv, "POST", "/api/projects", map[string]any{"name": fmt.Sprint("P", rate), "color": "#123456", "customer_id": cu.ID, "hourly_rate": rate}, &p)
+		return p.ID
+	}
+	var ids []int64
+	start := int64(1775026800)
+	entry := func(projectID int64, name string, rate any) {
+		var task Task
+		call(t, srv, "POST", "/api/tasks", map[string]any{"project_id": projectID, "name": name, "billable": true, "hourly_rate": rate}, &task)
+		var e Entry
+		call(t, srv, "POST", "/api/entries", map[string]any{"task_id": task.ID, "start": start, "end": start + 3600, "duration": 60}, &e)
+		ids = append(ids, e.ID)
+		start += 3600
+	}
+	bare, rated := project(nil), project(110)
+	entry(bare, "customer", nil) // neither project nor task: the customer's rate
+	entry(bare, "task", 70)      // the task's rate wins over the customer's
+	entry(rated, "project", nil) // the project's rate wins over both
+
+	var html string
+	call(t, srv, "POST", "/api/documents/invoice", map[string]any{"entry_ids": ids, "invoice": map[string]any{"tax_rate": 19}}, &html)
+	for _, want := range []string{"customer=90,00;", "task=70,00;", "project=110,00;"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("invoice %q lacks %q", html, want)
+		}
+	}
+	res, err := http.Get(srv.URL + "/api/export")
+	if err != nil {
+		t.Fatal(err)
+	}
+	csvBody, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if !strings.Contains(string(csvBody), ";customer;;1:00;1.00;90.00;90.00;") {
+		t.Errorf("export lacks the customer rate:\n%s", csvBody)
+	}
+
+	// Clearing the customer's rate leaves the entry without one.
+	cu.HourlyRate = nil
+	var updated Customer
+	call(t, srv, "PUT", "/api/customers/"+strconv.FormatInt(cu.ID, 10), cu, &updated)
+	if updated.HourlyRate != nil {
+		t.Fatalf("rate not cleared: %v", *updated.HourlyRate)
+	}
+	call(t, srv, "POST", "/api/documents/invoice", map[string]any{"entry_ids": ids, "invoice": map[string]any{"tax_rate": 19}}, &html)
+	if strings.Contains(html, "customer=") {
+		t.Errorf("entry without any rate is still billed: %q", html)
 	}
 }
 

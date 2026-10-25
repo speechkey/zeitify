@@ -4,10 +4,11 @@ import ProjectMultiSelect from './ProjectMultiSelect'
 import { PRESETS, resolveRange, selectable, addDays, fmtShortDate } from '../utils'
 
 /**
- * Timespan + project filters shared by the entries and analytics screens, as a compact top bar.
- * `children` are extra actions rendered at the right end.
+ * Timespan + project filters shared by the entries and analytics screens, as a compact top bar:
+ * filters on the left, `center` in the middle (e.g. the view switch), `children` (actions) on
+ * the right.
  */
-export default function Filters({ filter, setFilter, version, children }) {
+export default function Filters({ filter, setFilter, version, center, children }) {
   const [projects, setProjects] = useState([])
   useEffect(() => {
     api.projects.list().then(setProjects).catch(() => {})
@@ -33,16 +34,14 @@ export default function Filters({ filter, setFilter, version, children }) {
         ) : (
           from && to && <span className="range-label">{fmtShortDate(from)} - {fmtShortDate(addDays(to, -1))}</span>
         )}
-      </div>
-      <span className="spacer" />
-      <div className="filter-group">
         <ProjectMultiSelect
           projects={selectable(projects, filter.projectIds)}
           value={filter.projectIds}
           onChange={(projectIds) => set({ projectIds })}
         />
-        {children}
       </div>
+      <div className="filter-group filter-center">{center}</div>
+      <div className="filter-group filter-actions">{children}</div>
     </div>
   )
 }

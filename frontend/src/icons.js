@@ -19,10 +19,10 @@ export {
   Plus,
   Printer,
   Refresh,
+  Search,
   Square,
   StatsReport,
   Table,
   Trash,
-  Upload,
   Xmark,
 } from 'iconoir-react'

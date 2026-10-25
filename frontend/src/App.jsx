@@ -3,12 +3,16 @@ import { api } from './api'
 import Projects from './screens/Projects'
 import Entries from './screens/Entries'
 import Analytics from './screens/Analytics'
+import Customers from './screens/Customers'
 import Modal from './components/Modal'
+import CommandPalette from './components/CommandPalette'
 import { SHORTCUTS, useHotkeys } from './hotkeys'
-import { Clock, Folder, KeyCommand, Square, StatsReport, Upload } from './icons'
+import { Clock, Folder, Group, KeyCommand, Search, Square, StatsReport } from './icons'
 import { PRESETS, dayKey, fmtClock, useNow } from './utils'
+import { isMac } from './palette'
 
 const SCREENS = [
+  ['customers', 'Customers', Group],
   ['projects', 'Projects', Folder],
   ['entries', 'Time entries', Clock],
   ['analytics', 'Analytics', StatsReport],
@@ -47,6 +51,7 @@ function ShortcutHelp({ onClose }) {
 
 /**
  * Deep links: "#<screen>?<params>".
+ *   #customers?customer=3                         expand and select that customer
  *   #projects?task=9 | ?project=4 | ?category=2   expand and select that item
  *   #entries?entry=123                            select that entry (shows its day)
  *   #entries?view=calendar|list                   switch the entries view (combines with the others)
@@ -109,6 +114,7 @@ export default function App() {
   const [version, setVersion] = useState(0)
   const [toast, setToast] = useState(null)
   const [help, setHelp] = useState(false)
+  const [palette, setPalette] = useState(false)
   const fileRef = useRef(null)
 
   const refresh = useCallback(() => setVersion((v) => v + 1), [])
@@ -128,6 +134,10 @@ export default function App() {
       if ([...params.keys()].length === 0) return
       history.replaceState(null, '', `#${target}`)
 
+      if (target === 'customers') {
+        if (isId(params.get('customer'))) setFocus({ screen: target, customer: Number(params.get('customer')) })
+        return
+      }
       if (target === 'projects') {
         for (const kind of ['task', 'project', 'category']) {
           if (isId(params.get(kind))) return setFocus({ screen: target, [kind]: Number(params.get(kind)) })
@@ -199,14 +209,28 @@ export default function App() {
     }
   }
 
+  // ← / →: the previous / next screen, wrapping around.
+  // From the latest state, so fast repeated presses each move one screen.
+  const switchScreen = (delta) =>
+    setScreen((current) => {
+      const i = SCREENS.findIndex(([id]) => id === current)
+      return SCREENS[(i + delta + SCREENS.length) % SCREENS.length][0]
+    })
+
   // Global shortcuts; screens bind list keys with a higher priority (and may override "s").
+  // Labelled ones are also actions in the command palette.
   useHotkeys(
     {
-      'g p': () => setScreen('projects'),
-      'g e': () => setScreen('entries'),
-      'g a': () => setScreen('analytics'),
-      '?': () => setHelp(true),
-      s: () => timer.running && stopTimer(),
+      'Mod+p': () => setPalette(true),
+      'g c': { run: () => setScreen('customers'), label: 'Go to Customers' },
+      'g p': { run: () => setScreen('projects'), label: 'Go to Projects' },
+      'g e': { run: () => setScreen('entries'), label: 'Go to Time entries' },
+      'g a': { run: () => setScreen('analytics'), label: 'Go to Analytics' },
+      ArrowLeft: { run: () => switchScreen(-1), label: 'Previous screen' },
+      ArrowRight: { run: () => switchScreen(1), label: 'Next screen' },
+      '?': { run: () => setHelp(true), label: 'Show keyboard shortcuts' },
+      s: { run: () => timer.running && stopTimer(), label: 'Stop the timer', detail: timer.task_name, enabled: timer.running },
+      '@import': { run: () => fileRef.current.click(), label: 'Import CSV' },
     },
     0
   )
@@ -254,9 +278,13 @@ export default function App() {
           ))}
         </nav>
         <span className="spacer" />
-        <button className="small ghost" onClick={() => fileRef.current.click()}>
-          <Upload />
-          Import
+        <button
+          className="small ghost icon-only"
+          title={`Search actions (${isMac() ? '⌘P' : 'Ctrl+P'})`}
+          aria-label="Search actions"
+          onClick={() => setPalette(true)}
+        >
+          <Search />
         </button>
         <button className="small ghost icon-only" title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts" onClick={() => setHelp(true)}>
           <KeyCommand />
@@ -267,6 +295,7 @@ export default function App() {
       <TimerBar timer={timer} onStop={stopTimer} onNote={setTimerNote} />
 
       <main>
+        {screen === 'customers' && <Customers {...props} focus={focusFor('customers')} onFocusDone={focusDone} />}
         {screen === 'projects' && (
           <Projects {...props} timer={timer} onStart={startTimer} onStop={stopTimer} focus={focusFor('projects')} onFocusDone={focusDone} />
         )}
@@ -277,6 +306,7 @@ export default function App() {
       </main>
 
       {help && <ShortcutHelp onClose={() => setHelp(false)} />}
+      {palette && <CommandPalette onClose={() => setPalette(false)} />}
 
       {toast && (
         <div className={`toast ${toast.kind}`} onClick={() => setToast(null)}>

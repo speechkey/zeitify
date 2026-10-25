@@ -7,7 +7,7 @@ services:
     image: zeitify:latest
     ports:
       # Host side from .env (ZEITIFY_BIND, ZEITIFY_PORT, e.g. 80); the app listens on 8080 inside.
-      - "${ZEITIFY_BIND:-0.0.0.0}:${ZEITIFY_PORT:-8080}:8080"
+      - "${ZEITIFY_BIND:-0.0.0.0}:${ZEITIFY_PORT:-9080}:8080"
     # .env also reaches the app, so ZEITIFY__… overrides of zeitify.yaml settings (and tokens for
     # ${VAR} in zeitify.yaml) can live there. Needs Docker Compose 2.24+.
     env_file:

@@ -9,9 +9,14 @@ import { useEffect, useRef } from 'react'
  * macOS and Ctrl+A elsewhere; only bound Mod keys are captured, others keep their browser action.
  *
  * Shortcuts are ignored while typing in a form field, while a dialog is open (dialogs handle
- * Escape and Ctrl/Cmd+Enter themselves), and when Ctrl, Cmd or Alt is held.
+ * Escape and Ctrl/Cmd+Enter themselves), and when Ctrl, Cmd or Alt is held. Exception: the
+ * keys in ANYWHERE (the command palette) also work while typing.
  * When several components bind the same key, the one with the higher priority wins
  * (screens use 1, the app shell 0).
+ *
+ * A binding is a handler or { run, label, detail, enabled }. Bindings with a label are actions
+ * in the command palette (⌘P), shown while `enabled` isn't false; `detail` names what they act
+ * on. Keys starting with "@" ('@export') are palette-only actions that no key press triggers.
  */
 
 const SEQUENCE_TIMEOUT = 1200
@@ -21,6 +26,8 @@ let pendingTimer = null
 
 // Inputs that take no typing: shortcuts keep working while they have focus (e.g. after
 // clicking a row checkbox, like in Gmail).
+const ANYWHERE = new Set(['Mod+p'])
+
 const NON_TEXT_INPUTS = new Set(['checkbox', 'radio', 'button', 'submit', 'reset', 'color', 'range', 'file'])
 
 function isTyping(el) {
@@ -38,6 +45,29 @@ function bindings() {
   return merged
 }
 
+const handlerOf = (binding) => (typeof binding === 'function' ? binding : binding?.run)
+
+/**
+ * The palette's actions: labelled, enabled bindings, screen ones first. Bindings with the same
+ * label are one action with several keys (o / Enter).
+ */
+export function commands() {
+  const seen = new Set()
+  const byLabel = new Map()
+  for (const entry of [...registry].sort((a, b) => b.priority - a.priority)) {
+    for (const [key, binding] of Object.entries(entry.ref.current)) {
+      if (seen.has(key)) continue // overridden by a higher priority
+      seen.add(key)
+      if (typeof binding !== 'object' || !binding?.label || binding.enabled === false) continue
+      const keys = key.startsWith('@') ? [] : [key]
+      const known = byLabel.get(binding.label)
+      if (known) known.keys.push(...keys)
+      else byLabel.set(binding.label, { id: key, label: binding.label, detail: binding.detail, keys, run: binding.run })
+    }
+  }
+  return [...byLabel.values()]
+}
+
 function clearPending() {
   pending = null
   clearTimeout(pendingTimer)
@@ -45,11 +75,18 @@ function clearPending() {
 
 function onKeyDown(e) {
   if (e.defaultPrevented || e.altKey || e.isComposing) return
-  if (isTyping(e.target) || document.querySelector('[aria-modal="true"]')) return
   if (['Shift', 'Control', 'Alt', 'Meta', 'CapsLock'].includes(e.key)) return
+  const mod = e.ctrlKey || e.metaKey ? `Mod+${e.key.toLowerCase()}` : null
+  if (ANYWHERE.has(mod) && bindings()[mod]) {
+    e.preventDefault() // no print dialog for ⌘P, even where the palette doesn't open
+    if (document.querySelector('[aria-modal="true"]')) return
+    clearPending()
+    return handlerOf(bindings()[mod])(e)
+  }
+  if (isTyping(e.target) || document.querySelector('[aria-modal="true"]')) return
 
-  if (e.ctrlKey || e.metaKey) {
-    const handler = bindings()[`Mod+${e.key.toLowerCase()}`]
+  if (mod) {
+    const handler = handlerOf(bindings()[mod])
     if (handler) {
       e.preventDefault() // e.g. no page-wide text selection for ⌘A
       clearPending()
@@ -63,9 +100,9 @@ function onKeyDown(e) {
   const combo = pending ? `${pending} ${key}` : key
   clearPending()
 
-  if (all[combo]) {
+  if (handlerOf(all[combo])) {
     e.preventDefault()
-    all[combo](e)
+    handlerOf(all[combo])(e)
     return
   }
   // Start of a sequence such as "g p".
@@ -109,19 +146,22 @@ export function useScrollIntoView(selected) {
 /** Shown in the help dialog (?). */
 export const SHORTCUTS = [
   ['Navigation', [
+    ['⌘P / Ctrl+P', 'Search and run an action by name or shortcut (command palette)'],
+    ['g c', 'Go to Customers'],
     ['g p', 'Go to Projects'],
     ['g e', 'Go to Time entries'],
     ['g a', 'Go to Analytics'],
+    ['← / →', 'Previous / next screen'],
     ['?', 'Show these shortcuts'],
   ]],
   ['Lists', [
     ['j / k, ↓ / ↑', 'Next / previous item'],
-    ['o / Enter', 'Expand or collapse the selected category or project'],
+    ['o / Enter', 'Expand or collapse the selected customer, category or project'],
     ['e', 'Edit the selected item (or double-click it)'],
     ['Esc', 'Clear the cursor'],
   ]],
   ['Actions', [
-    ['c', 'Projects: new task in the selected project (on a category: new project) · Time entries: new entry'],
+    ['c', 'Customers: new customer · Projects: new task in the selected project (on a category: new project) · Time entries: new entry'],
     ['d', 'Duplicate the selected time entry (opens a prefilled dialog)'],
     ['s', 'Start or stop the timer on the selection (or stop the running timer)'],
     ['y', 'Archive or unarchive the selection'],
