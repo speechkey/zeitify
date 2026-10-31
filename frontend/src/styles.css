@@ -241,7 +241,44 @@ input.dark-select { min-width: 0; }
 .multiselect-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .multiselect-empty { padding: 8px; color: var(--muted); font-size: 0.85rem; }
 .multiselect-clear { align-self: flex-start; }
-.range-label { font-size: 0.82rem; font-variant-numeric: tabular-nums; padding: 5px 10px; background: var(--control); border: 1px solid var(--control-border); border-radius: 4px; }
+
+/* timespan picker (Kibana-style): ‹ [Calendar  This month  01.10.26 → 31.10.26 ▾] › */
+.timepicker { position: relative; display: flex; align-items: center; gap: 4px; }
+.timepicker-button { display: inline-flex; align-items: center; gap: 8px; cursor: pointer; text-align: left; font-variant-numeric: tabular-nums; }
+.timepicker-name { font-weight: 600; white-space: nowrap; }
+.timepicker-dates { color: var(--muted); white-space: nowrap; }
+.timepicker-pop {
+  position: absolute; left: 0; top: calc(100% + 4px); z-index: 20;
+  width: 360px; max-width: calc(100vw - 32px); padding: 12px; display: flex; flex-direction: column; gap: 12px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+}
+.timepicker-pop h4 { margin: 0 0 6px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.timepicker-pop section + section { border-top: 1px solid var(--border); padding-top: 10px; }
+.timepicker-quick, .timepicker-absolute { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; }
+.timepicker-quick input { width: 64px; }
+.timepicker-quick select { width: auto; flex: 1; }
+.timepicker-absolute input { flex: 1; min-width: 0; }
+.timepicker-quick input, .timepicker-quick select, .timepicker-absolute input { padding: 4px 8px; font-size: 0.85rem; }
+.timepicker-common { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px 12px; }
+.timepicker-recent { display: flex; flex-direction: column; align-items: flex-start; }
+.timepicker-pop button.link { border: none; background: none; padding: 3px 0; color: var(--accent); font-size: 0.86rem; text-align: left; justify-content: flex-start; }
+.timepicker-pop button.link:hover { text-decoration: underline; background: none; }
+.timepicker-pop button.link.active { color: var(--text); font-weight: 600; }
+
+/* histogram under the filter bar: about 2 cm of bars over the timespan, click or drag to zoom */
+.histogram { position: relative; display: flex; flex-direction: column; gap: 3px; margin-top: -4px; }
+.histogram-max { position: absolute; top: -2px; left: 4px; font-size: 0.68rem; color: var(--muted); font-variant-numeric: tabular-nums; pointer-events: none; }
+.histogram-bars {
+  display: flex; align-items: flex-end; gap: 2px; height: 58px; padding-top: 12px;
+  border-bottom: 1px solid var(--axis); cursor: crosshair; touch-action: none; user-select: none;
+}
+.histogram-bar { flex: 1; min-width: 0; height: 100%; display: flex; align-items: flex-end; border-radius: 2px 2px 0 0; }
+.histogram-bar:hover, .histogram-bar.brushed { background: var(--surface-2); }
+.histogram-stack { width: 100%; display: flex; flex-direction: column-reverse; border-radius: 2px 2px 0 0; overflow: hidden; }
+.histogram-stack span { display: block; min-height: 1px; }
+.histogram-axis { display: flex; gap: 2px; height: 14px; font-size: 0.68rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.histogram-axis span { flex: 1; min-width: 0; white-space: nowrap; overflow: visible; }
 
 .page-head { display: flex; align-items: baseline; gap: 12px; margin-top: 6px; }
 .page-head h1 { font-weight: 400; font-size: 1.45rem; }
@@ -369,7 +406,7 @@ textarea.code { font: 0.78rem/1.45 ui-monospace, SFMono-Regular, Menlo, monospac
   --cal-col-min: 112px;
   position: relative;
   overflow: auto;
-  max-height: calc(100vh - 230px);
+  max-height: calc(100vh - 310px);
   min-height: 360px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -602,7 +639,7 @@ button.danger-solid:hover { filter: brightness(1.08); background: var(--danger);
   .tasks { padding-left: 32px; }
   .day-row { grid-template-columns: minmax(0, 1fr) 72px; }
   .day-row .col-notes, .day-row .col-range { display: none; }
-  .calendar { --cal-gutter: 40px; --cal-col-min: 96px; max-height: calc(100vh - 260px); }
+  .calendar { --cal-gutter: 40px; --cal-col-min: 96px; max-height: calc(100vh - 340px); }
   .day-title { font-size: 1.1rem; }
   .your-days { grid-template-columns: 1fr; gap: 20px; }
   .ring-xl { max-width: 320px; margin: 0 auto; }
@@ -610,4 +647,5 @@ button.danger-solid:hover { filter: brightness(1.08); background: var(--danger);
   .ring-pair .ring { width: 100%; }
   .header { gap: 8px 12px; }
   nav { order: 3; width: 100%; }
+  .timepicker-dates { display: none; }
 }

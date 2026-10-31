@@ -2,7 +2,7 @@ services:
   zeitify:
     hostname: zeitify.lan
     container_name: zeitify
-    image: ghcr.io/speechkey/zeitify:0.0.3
+    image: ghcr.io/speechkey/zeitify:0.0.4
     volumes:
       - /volume1/homes/ihome/zeitify/data:/data
     restart: unless-stopped

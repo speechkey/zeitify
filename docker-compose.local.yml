@@ -1,8 +1,10 @@
 services:
   zeitify:
-    hostname: zeitify.lan
-    image: ghcr.io/speechkey/zeitify:0.0.2
+    build: .
+    image: zeitify:latest
     command: ["-addr", ":80", "-db", "/data/zeitify.db", "-static", "/app/web"]
+    ports:
+      - 9080:80
     volumes:
       - zeitify-data:/data
     restart: unless-stopped

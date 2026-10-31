@@ -64,7 +64,11 @@ export default function EntryCalendar({ days, entries, selectedId, onSelect, onO
     if (!scrollRef.current || scrolledFor.current === key) return
     scrolledFor.current = key
     scrollRef.current.scrollTop = firstMinute * PX_PER_MINUTE
-  }, [days, firstMinute])
+    // Long timespans scroll sideways: start at the latest days (today at the right edge).
+    const el = scrollRef.current
+    const today = columnsRef.current[days.indexOf(todayKey)]
+    el.scrollLeft = today ? today.offsetLeft + today.offsetWidth - el.clientWidth : el.scrollWidth
+  }, [days, firstMinute]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const columns = { gridTemplateColumns: `var(--cal-gutter) repeat(${days.length}, minmax(var(--cal-col-min), 1fr))` }
   const hours = Array.from({ length: 24 }, (_, h) => h)

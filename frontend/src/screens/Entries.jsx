@@ -14,7 +14,6 @@ import { dayKey, daysToShow, filterParams, fmtHM, fromUnix, toTimeInput } from '
 
 export const VIEWS = ['list', 'calendar']
 const VIEW_KEY = 'zeitify.entriesView'
-const CALENDAR_MAX_DAYS = 31
 
 function loadView() {
   try {
@@ -100,13 +99,9 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
     })
   }, [entries])
 
-  // Calendar view: the filter's days (the latest CALENDAR_MAX_DAYS of long timespans).
-  const calendarDays = useMemo(
-    () => daysToShow(filter, new Set(entries.map((e) => dayKey(e.start))), CALENDAR_MAX_DAYS + 1, { fromEnd: true }),
-    [filter, entries]
-  )
-  const truncated = calendarDays.length > CALENDAR_MAX_DAYS
-  const shownDays = truncated ? calendarDays.slice(1) : calendarDays
+  // Calendar view: every day of the filter's timespan, the same entries as the list (it scrolls
+  // sideways; open-ended timespans span the data).
+  const shownDays = useMemo(() => daysToShow(filter, new Set(entries.map((e) => dayKey(e.start))), Infinity), [filter, entries])
 
   const total = entries.reduce((s, e) => s + e.duration, 0)
 
@@ -289,6 +284,7 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
         filter={filter}
         setFilter={setFilter}
         version={version}
+        entries={entries}
         center={
           <div className="segmented" role="group" aria-label="View">
             {VIEWS.map((v) => (
@@ -326,7 +322,6 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
         </>
       ) : (
         <>
-          {truncated && <div className="notice">Showing the last {CALENDAR_MAX_DAYS} days of this timespan.</div>}
           {shownDays.length === 0 ? (
             <div className="empty">No time entries in this timespan.</div>
           ) : (

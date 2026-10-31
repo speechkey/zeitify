@@ -169,6 +169,8 @@ export const SHORTCUTS = [
   ]],
   ['Time entries', [
     ['v', 'Switch between list and calendar'],
+    ['h / l', 'Previous / next timespan (also on Analytics)'],
+    ['Click / drag on the histogram', 'Zoom into that day, week or span'],
     ['Click', 'Move the cursor to an entry'],
     ['⌘-click / Ctrl-click', 'Select or unselect an entry for a timesheet or invoice (on a day header: the whole day)'],
     ['⌘A / Ctrl+A', 'Select all shown entries'],

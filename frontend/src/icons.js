@@ -13,6 +13,7 @@ export {
   Link,
   List,
   NavArrowDown,
+  NavArrowLeft,
   NavArrowRight,
   OpenNewWindow,
   PlaySolid,

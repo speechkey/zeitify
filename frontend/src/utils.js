@@ -53,6 +53,13 @@ export function addDays(d, n) {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n)
 }
 
+/** n months later on the same day of the month, or the month's last day if it is shorter (31.3. - 1 → 28.2.). */
+export function addMonths(d, n) {
+  const first = new Date(d.getFullYear(), d.getMonth() + n, 1)
+  const last = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()
+  return new Date(first.getFullYear(), first.getMonth(), Math.min(d.getDate(), last))
+}
+
 export const PRESETS = [
   ['today', 'Today'],
   ['yesterday', 'Yesterday'],
@@ -84,6 +91,15 @@ export function resolveRange(filter) {
       return { from: new Date(today.getFullYear(), today.getMonth() - 1, 1), to: new Date(today.getFullYear(), today.getMonth(), 1) }
     case 'year':
       return { from: new Date(today.getFullYear(), 0, 1), to: new Date(today.getFullYear() + 1, 0, 1) }
+    case 'last': {
+      // The last `count` days, weeks, months or years, up to and including today.
+      const n = Math.max(1, Math.floor(Number(filter.count)) || 1)
+      const end = addDays(today, 1)
+      if (filter.unit === 'week') return { from: addDays(end, -7 * n), to: end }
+      if (filter.unit === 'month') return { from: addMonths(end, -n), to: end }
+      if (filter.unit === 'year') return { from: addMonths(end, -12 * n), to: end }
+      return { from: addDays(end, -n), to: end }
+    }
     case 'custom':
       return {
         from: filter.from ? parseLocal(filter.from) : null,
