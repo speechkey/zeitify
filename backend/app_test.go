@@ -824,7 +824,7 @@ func TestDocumentRatesAndGerman(t *testing.T) {
 	_, srv := newTestServer(t)
 	var cu Customer
 	call(t, srv, "POST", "/api/customers", map[string]any{"name": "BayWa AG",
-		"invoice_template":   "{{#rates}}{{pos}}|{{de.hours}}|{{de.rate}}|{{de.amount}};{{/rates}}{{rate_totals.de.net}}+{{rate_totals.de.tax}}={{rate_totals.de.gross}}",
+		"invoice_template":   "{{period.from}}-{{period.to}}|{{period.month_start}}-{{period.month_end}}|{{#rates}}{{pos}}|{{de.hours}}|{{de.rate}}|{{de.amount}};{{/rates}}{{rate_totals.de.net}}+{{rate_totals.de.tax}}={{rate_totals.de.gross}}",
 		"timesheet_template": "{{period.month_de}}|{{#entries}}{{weekday_de_short}} {{date_short}} {{de.hours}} {{issue_key}} {{issue_summary}};{{/entries}}{{#days}}{{weekday_de}};{{/days}}{{totals.de.hours}}"}, &cu)
 	var p Project
 	call(t, srv, "POST", "/api/projects", map[string]any{"name": "Freelance", "color": "#123456", "customer_id": cu.ID, "hourly_rate": 110}, &p)
@@ -845,7 +845,8 @@ func TestDocumentRatesAndGerman(t *testing.T) {
 	}
 	var html string
 	call(t, srv, "POST", "/api/documents/invoice", map[string]any{"entry_ids": ids, "invoice": map[string]any{"tax_rate": 19}}, &html)
-	if html != "1|105,47|110,00|11.601,70;11.601,70+2.204,32=13.806,02" {
+	// period.from/to are the entries' days; month_start/month_end round out to whole months.
+	if html != "01.04.2026-02.04.2026|01.04.2026-30.04.2026|1|105,47|110,00|11.601,70;11.601,70+2.204,32=13.806,02" {
 		t.Errorf("rates invoice = %q", html)
 	}
 	call(t, srv, "POST", "/api/documents/timesheet", map[string]any{"entry_ids": ids}, &html)

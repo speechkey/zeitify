@@ -585,6 +585,7 @@ The values are prepared on the server:
 |-------------|---------|
 | `{{customer.name}}`, `{{today}}` | customer name, today's date |
 | `{{period.from}}`, `{{period.to}}` | first and last day of the selected entries (`from_short`, `to_short`: `dd.mm.yy`; `month`: "April 2026", `month_de`: German month name) |
+| `{{period.month_start}}`, `{{period.month_end}}` | whole months: the 1st of the first entry's month and the last day of the last entry's month, e.g. 01.10.2026 and 31.10.2026 (`month_start_short`, `month_end_short`: `dd.mm.yy`) |
 | `{{#days}}` | per day: `date`, `date_short`, `iso_date`, `weekday`, `weekday_de` ("Mittwoch"), `weekday_de_short` ("Mi"), `duration`, `hours`, `entries` |
 | `{{#entries}}` | per entry: `date`, `date_short`, `iso_date`, `weekday`, `weekday_de`, `weekday_de_short`, `start`, `end` (empty for cluster-mode projects), `duration`, `hours`, `project`, `category`, `task`, `note`, `billable`, `rate`, `amount`, `issue_key` and `issue_summary` (a ticket key like `BWEBMK-6775` and the text after it, taken from the note or else the task name) |
 | `{{#lines}}` | per project + task + rate: `project`, `task`, `duration`, `hours`, `rate`, `amount`, `billable` |

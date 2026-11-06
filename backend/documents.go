@@ -513,6 +513,9 @@ func documentData(c Customer, entries []docEntry, req documentRequest, now time.
 
 	first := time.Unix(entries[0].start, 0).In(loc)
 	last := time.Unix(entries[len(entries)-1].start, 0).In(loc)
+	// Whole months: the 1st of the first entry's month to the last day of the last entry's month.
+	monthStart := time.Date(first.Year(), first.Month(), 1, 0, 0, 0, 0, loc)
+	monthEnd := time.Date(last.Year(), last.Month()+1, 0, 0, 0, 0, 0, loc)
 	totals := sums(net, billableMinutes)
 	totals["entries"] = len(entries)
 	totals["duration"] = fmtDuration(total)
@@ -524,6 +527,8 @@ func documentData(c Customer, entries []docEntry, req documentRequest, now time.
 		"period": map[string]any{
 			"from": first.Format(docDate), "to": last.Format(docDate),
 			"from_short": first.Format("02.01.06"), "to_short": last.Format("02.01.06"),
+			"month_start": monthStart.Format(docDate), "month_end": monthEnd.Format(docDate),
+			"month_start_short": monthStart.Format("02.01.06"), "month_end_short": monthEnd.Format("02.01.06"),
 			// Month of the first entry: "April 2026" / "April 2026" (German month names in month_de).
 			"month": first.Format("January 2006"), "month_de": fmt.Sprintf("%s %d", germanMonths[first.Month()-1], first.Year()),
 		},

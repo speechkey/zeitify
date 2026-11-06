@@ -8,6 +8,7 @@ const PLACEHOLDERS = [
   ['{{customer.name}}', 'customer name'],
   ['{{today}}', "today's date"],
   ['{{period.from}} {{period.to}}', 'first and last day of the selected entries; also from_short, to_short (dd.mm.yy), month, month_de'],
+  ['{{period.month_start}} {{period.month_end}}', 'the whole months: 1st of the first entry\'s month, last day of the last entry\'s month; also month_start_short, month_end_short'],
   ['{{#days}} … {{/days}}', 'per day: date, date_short, iso_date, weekday, weekday_de, weekday_de_short, duration, hours, entries'],
   ['{{#entries}} … {{/entries}}', 'per entry: date, date_short, iso_date, weekday, weekday_de, weekday_de_short, start, end (empty in cluster mode), duration, hours, project, category, task, note, billable, rate, amount, issue_key, issue_summary'],
   ['{{#lines}} … {{/lines}}', 'per project + task + rate: project, task, duration, hours, rate, amount, billable'],
