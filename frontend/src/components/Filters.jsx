@@ -14,8 +14,10 @@ import { selectable } from '../utils'
  */
 export default function Filters({ filter, setFilter, version, entries, center, children }) {
   const [projects, setProjects] = useState([])
+  const [customers, setCustomers] = useState([])
   useEffect(() => {
     api.projects.list().then(setProjects).catch(() => {})
+    api.customers.list().then(setCustomers).catch(() => {})
   }, [version])
 
   const set = (patch) => setFilter({ ...filter, ...patch })
@@ -37,6 +39,7 @@ export default function Filters({ filter, setFilter, version, entries, center, c
           <TimePicker filter={filter} setFilter={setFilter} />
           <ProjectMultiSelect
             projects={selectable(projects, filter.projectIds)}
+            customers={customers}
             value={filter.projectIds}
             onChange={(projectIds) => set({ projectIds })}
           />

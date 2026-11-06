@@ -172,25 +172,44 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
     makeDocument('invoice', details)
   }
 
-  // With exactly one project filtered, new entries default to it.
-  const newEntry = () => setModal({ defaults: { project_id: filter.projectIds.length === 1 ? filter.projectIds[0] : '' } })
+  // With exactly one project filtered, new entries default to it; `start` (unix seconds, from a
+  // double-click in the calendar) presets the date and time.
+  const newEntry = (start) =>
+    setModal({ defaults: { project_id: filter.projectIds.length === 1 ? filter.projectIds[0] : '', start } })
 
-  const remove = async (entry) => {
-    const ok = await confirm({
-      title: 'Delete this time entry?',
-      message: `${entry.task_name} · ${entry.project_name} · ${fmtHM(entry.duration)}. This cannot be undone.`,
-    })
+  // Deletes the checked entries, or without any the one under the cursor (after asking).
+  const remove = async () => {
+    const list = checkedEntries.length ? checkedEntries : current ? [current] : []
+    if (list.length === 0) return
+    const [one] = list
+    const ok = await confirm(
+      list.length === 1
+        ? {
+            title: 'Delete this time entry?',
+            message: `${one.task_name} · ${one.project_name} · ${fmtHM(one.duration)}. This cannot be undone.`,
+          }
+        : {
+            title: `Delete ${list.length} time entries?`,
+            message: `The selected entries, ${fmtHM(list.reduce((s, e) => s + e.duration, 0))} in total. This cannot be undone.`,
+            confirmLabel: `Delete ${list.length}`,
+          }
+    )
     if (!ok) return
-    const ids = ordered.map((e) => e.id)
-    const next = step(ids, entry.id, 1)
-    setSelected(next !== entry.id ? next : step(ids, entry.id, -1))
+    // The cursor moves to the next entry that stays (or the previous one).
+    const gone = new Set(list.map((e) => e.id))
+    if (gone.has(selected)) {
+      const ids = ordered.map((e) => e.id)
+      const i = ids.indexOf(selected)
+      setSelected(ids.slice(i + 1).find((id) => !gone.has(id)) ?? ids.slice(0, i).reverse().find((id) => !gone.has(id)) ?? null)
+    }
     try {
-      await api.entries.remove(entry.id)
-      notify('Time entry deleted')
-      refresh()
+      for (const e of list) await api.entries.remove(e.id)
+      notify(list.length === 1 ? 'Time entry deleted' : `${list.length} time entries deleted`)
     } catch (err) {
       notify(err.message, 'error')
     }
+    setChecked((prev) => new Set([...prev].filter((id) => !gone.has(id))))
+    refresh()
   }
 
   // Calendar drag/resize: show the new times right away, then save; on failure reload.
@@ -233,6 +252,12 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
   const stopsTimer = current ? timer.running && timer.task_id === current.task_id : timer.running
   const name = current && `${current.task_name} · ${fmtHM(current.duration)}`
   const documents = checkedEntries.length > 0 && `${checkedEntries.length} selected`
+  const deleteBinding = {
+    run: remove,
+    label: checkedEntries.length > 1 ? 'Delete the selected time entries' : 'Delete time entry',
+    detail: documents || name,
+    enabled: checkedEntries.length > 0 || Boolean(current),
+  }
 
   // Labelled bindings are also actions in the command palette (⌘P).
   useHotkeys({
@@ -244,9 +269,12 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
     e: { run: () => current && setModal({ item: current }), label: 'Edit time entry', detail: name, enabled: Boolean(current) },
     // Esc clears the document selection first, then the cursor.
     Escape: () => (checkedIds.size > 0 ? setChecked(new Set()) : setSelected(null)),
-    c: { run: newEntry, label: 'New time entry' },
+    c: { run: () => newEntry(), label: 'New time entry' },
     d: { run: () => current && setModal({ copyOf: current }), label: 'Duplicate time entry', detail: name, enabled: Boolean(current) },
-    '#': { run: () => current && remove(current), label: 'Delete time entry', detail: name, enabled: Boolean(current) },
+    // Delete (Backspace on Mac keyboards) and # delete the checked entries, or the one under the cursor.
+    Delete: deleteBinding,
+    Backspace: deleteBinding,
+    '#': deleteBinding,
     v: { run: () => setView(view === 'list' ? 'calendar' : 'list'), label: view === 'list' ? 'Show calendar' : 'Show list' },
     // Selecting entries for documents: ⌘/Ctrl+A or * a all shown, x the one under the cursor,
     // * n none (⌘/Ctrl-clicks are handled by the views).
@@ -299,7 +327,7 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
         <a className="button small icon-only" href={api.exportURL(filterParams(filter))} title="Export CSV" aria-label="Export CSV">
           <Download />
         </a>
-        <button className="small primary icon-only" onClick={newEntry} title="New time entry (c)" aria-label="New time entry">
+        <button className="small primary icon-only" onClick={() => newEntry()} title="New time entry (c)" aria-label="New time entry">
           <Plus />
         </button>
       </Filters>
@@ -325,7 +353,7 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
           {shownDays.length === 0 ? (
             <div className="empty">No time entries in this timespan.</div>
           ) : (
-            <EntryCalendar days={shownDays} entries={entries} onReschedule={reschedule} {...viewProps} />
+            <EntryCalendar days={shownDays} entries={entries} onReschedule={reschedule} onCreate={newEntry} {...viewProps} />
           )}
         </>
       )}

@@ -1,7 +1,7 @@
 import { useLayoutEffect, useMemo, useRef } from 'react'
 import { isMultiClick } from './selection'
 import { dayKey, fmtHM, fromUnix, parseLocal, toDateInput, toTimeInput, useNow } from '../../utils'
-import { DAY_MINUTES, SLOT_MINUTES, layoutDay, minutesInDay } from './calendarMath'
+import { DAY_MINUTES, SLOT_MINUTES, layoutDay, minutesInDay, slotStart } from './calendarMath'
 import { useCalendarDrag } from './useCalendarDrag'
 
 const SLOT_HEIGHT = 22 // px per 30-minute row
@@ -17,10 +17,11 @@ const isCluster = (e) => e.tracking_mode === 'cluster'
  * `onReschedule(entry, { start, end, duration })` saves the result.
  * Cluster-mode entries have no clock times, so they are listed in an all-day row instead.
  * A click focuses an entry and selects or unselects it for documents (drags don't).
+ * A double-click on free time calls `onCreate(start)` with that time (unix seconds).
  *
  * Presentational: data, selection and saving belong to the Entries screen.
  */
-export default function EntryCalendar({ days, entries, selectedId, onSelect, onOpen, onReschedule, checkedIds, onCheck }) {
+export default function EntryCalendar({ days, entries, selectedId, onSelect, onOpen, onCreate, onReschedule, checkedIds, onCheck }) {
   const scrollRef = useRef(null)
   const columnsRef = useRef([])
   const now = useNow(60_000)
@@ -136,6 +137,12 @@ export default function EntryCalendar({ days, entries, selectedId, onSelect, onO
               ref={(el) => (columnsRef.current[i] = el)}
               className={`cal-day ${weekend ? 'weekend' : ''}`}
               style={{ '--slot': `${SLOT_HEIGHT}px` }}
+              title="Double-click to add a time entry here"
+              onDoubleClick={(ev) => {
+                if (ev.target.closest('.cal-entry')) return // entries open their own dialog
+                const minute = (ev.clientY - ev.currentTarget.getBoundingClientRect().top) / PX_PER_MINUTE
+                onCreate(slotStart(key, minute))
+              }}
             >
               {byDay.get(key).blocks.map(({ entry: e, top, bottom, lane, lanes }) => {
                 const dragging = drag?.moved && drag.entry.id === e.id

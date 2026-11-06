@@ -28,6 +28,13 @@ export function snapUnix(unix, step = SNAP_MINUTES) {
   return toUnix(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, Math.round(minutes / step) * step))
 }
 
+/** The time at `minute` (after midnight) of day `key`, rounded down to SNAP_MINUTES, as unix seconds. */
+export function slotStart(key, minute) {
+  const m = clamp(Math.floor(minute / SNAP_MINUTES) * SNAP_MINUTES, 0, DAY_MINUTES - SNAP_MINUTES)
+  const d = parseLocal(key)
+  return toUnix(new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, m))
+}
+
 /**
  * Positions the entries of one day: top/bottom in minutes after midnight (clipped to the day) and
  * side-by-side lanes for overlapping entries. Entries that overlap (directly or through others)

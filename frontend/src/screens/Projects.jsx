@@ -161,6 +161,13 @@ export default function Projects({ version, refresh, timer, onStart, onStop, not
   const expand = { run: () => current && toggleRow(current), label: 'Expand or collapse', detail: name, enabled: expandable }
 
   // Labelled bindings are also actions in the command palette (⌘P).
+  const archive = {
+    run: () => current && toggleArchive(current),
+    label: current?.item?.archived ? `Unarchive ${current.kind}` : `Archive ${current?.kind ?? ''}`.trim(),
+    detail: name,
+    enabled: Boolean(current?.item),
+  }
+
   useHotkeys({
     j: next,
     k: prev,
@@ -173,12 +180,8 @@ export default function Projects({ version, refresh, timer, onStart, onStop, not
     Escape: () => setSelected(null),
     c: taskProject ? { run: create, label: 'New task', detail: taskProject.name } : { run: create, label: 'New project' },
     '@new-project': { run: newProject, label: 'New project' },
-    y: {
-      run: () => current && toggleArchive(current),
-      label: current?.item?.archived ? `Unarchive ${current.kind}` : `Archive ${current?.kind ?? ''}`.trim(),
-      detail: name,
-      enabled: Boolean(current?.item),
-    },
+    a: archive,
+    y: archive,
     s: {
       run: () => {
         if (timerTask) toggleTimer(timerTask)

@@ -227,13 +227,17 @@ input.dark-select { min-width: 0; }
 .multiselect-button { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 170px; max-width: 260px; cursor: pointer; text-align: left; }
 .multiselect-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .multiselect-pop {
-  position: absolute; right: 0; top: calc(100% + 4px); z-index: 20;
+  position: absolute; left: 0; top: calc(100% + 4px); z-index: 20;
   width: 280px; padding: 6px; display: flex; flex-direction: column; gap: 4px;
   background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
 }
 .multiselect-search { font-size: 0.85rem; padding: 6px 8px; }
-.multiselect-options { max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; }
+.multiselect-options { max-height: 360px; overflow-y: auto; display: flex; flex-direction: column; }
+.multiselect-group { display: flex; flex-direction: column; border-top: 1px solid var(--border); padding-top: 2px; margin-top: 2px; }
+.multiselect-customer { font-weight: 600; }
+.multiselect-project { padding-left: 26px; }
+.multiselect-count { margin-left: auto; color: var(--muted); font-size: 0.75rem; font-weight: normal; }
 .multiselect-option { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 5px; font-size: 0.86rem; cursor: pointer; }
 .multiselect-option:hover { background: var(--surface-2); }
 .multiselect-option input { width: auto; margin: 0; accent-color: var(--accent); }

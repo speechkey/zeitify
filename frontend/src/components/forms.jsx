@@ -472,13 +472,14 @@ export function TaskForm({ item: initialItem, defaults, onSaved, onClose, notify
 /**
  * Edits `item`, or creates a new entry. With `copyOf` the new entry starts as a duplicate of
  * that entry (same task, date, times, duration and note) and is only created on save.
+ * `defaults.start` (unix seconds) presets a new entry's date and start; it then lasts an hour.
  */
 export function EntryForm({ item, copyOf, defaults, onSaved, onClose }) {
   const [projects, setProjects] = useState([])
   const [tasks, setTasks] = useState([])
   const source = item || copyOf
-  const start0 = source ? fromUnix(source.start) : new Date(Date.now() - 3600 * 1000)
-  const end0 = source ? fromUnix(source.end) : new Date()
+  const start0 = source ? fromUnix(source.start) : defaults?.start ? fromUnix(defaults.start) : new Date(Date.now() - 3600 * 1000)
+  const end0 = source ? fromUnix(source.end) : new Date(start0.getTime() + 3600 * 1000)
   const [f, setF] = useState(() => ({
     project_id: strOrEmpty(source?.project_id ?? defaults?.project_id),
     task_id: strOrEmpty(source?.task_id),

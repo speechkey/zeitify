@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dragResult, layoutDay, minutesInDay, sameTimes, snapUnix } from '../src/components/entries/calendarMath'
+import { dragResult, layoutDay, minutesInDay, sameTimes, slotStart, snapUnix } from '../src/components/entries/calendarMath'
 import { daysToShow } from '../src/utils'
 
 // Local times in Europe/Berlin (see vitest.config.js).
@@ -103,5 +103,13 @@ describe('daysToShow', () => {
   it('uses the data span for open-ended filters', () => {
     expect(daysToShow({ preset: 'all' }, ['2026-09-03', '2026-09-01'], 31)).toEqual(['2026-09-01', '2026-09-02', '2026-09-03'])
     expect(daysToShow({ preset: 'all' }, [], 31)).toEqual([])
+  })
+})
+
+describe('slotStart', () => {
+  it('rounds a double-clicked time down to the snap grid of that day', () => {
+    expect(slotStart('2026-10-28', 9 * 60 + 44)).toBe(at(2026, 10, 28, 9, 30))
+    expect(slotStart('2026-10-28', 0)).toBe(at(2026, 10, 28, 0))
+    expect(slotStart('2026-10-28', 24 * 60 + 5)).toBe(at(2026, 10, 28, 23, 45)) // clamped to the day
   })
 })

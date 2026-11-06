@@ -164,8 +164,8 @@ export const SHORTCUTS = [
     ['c', 'Customers: new customer · Projects: new task in the selected project (on a category: new project) · Time entries: new entry'],
     ['d', 'Duplicate the selected time entry (opens a prefilled dialog)'],
     ['s', 'Start or stop the timer on the selection (or stop the running timer)'],
-    ['y', 'Archive or unarchive the selection'],
-    ['#', 'Delete the selected time entry'],
+    ['a / y', 'Archive or unarchive the selection'],
+    ['Delete / Backspace / #', 'Delete the selected time entries (without any: the one under the cursor)'],
   ]],
   ['Time entries', [
     ['v', 'Switch between list and calendar'],
@@ -179,6 +179,7 @@ export const SHORTCUTS = [
     ['Esc', 'Clear the selection (again: clear the cursor)'],
     ['⌘-drag / Ctrl-drag', 'Calendar: move an entry'],
     ['Drag an edge', 'Calendar: resize an entry (asks before changing the duration)'],
+    ['Double-click', 'Calendar: on free time, new entry at that day and time'],
     ['Esc', 'Calendar: cancel a drag'],
   ]],
   ['Dialogs', [

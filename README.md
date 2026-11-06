@@ -12,6 +12,7 @@ A self-hosted time tracking app. You organize work as categories, then projects,
   - Click a project to see its tasks, each with its total hh:mm.
   - Every task has a ▶/■ timer button. Only one timer runs at a time, and a bar under the header shows it with a live clock.
 - **Time entries screen.** Timespan picker, a project filter that selects any number of projects (shared with Analytics and the CSV export), and two views (switch with `v` or the List | Calendar control; the choice is remembered). You can add, edit and delete entries, and export to CSV.
+  - **Project filter:** projects are grouped by customer ("No customer" last). A customer's checkbox selects or clears all its projects (shown half-checked when only some are selected). Under *All projects* every project is checked, so unchecking one shows everything except it. The search matches project and customer names.
   - **Timespan picker** (Kibana-style, also on Analytics): the button names the timespan and its dates; its menu offers *Last N days/weeks/months/years*, the common timespans (today, this week, last month, …), absolute dates and the five recently used timespans. ‹ › (or `h` / `l`) step to the previous or next timespan of the same length; whole months step by month.
   - **Histogram** under the filter bar: hours over the timespan as bars (per day up to two months, per week up to a year, per month beyond), stacked in project colors. Click a bar to zoom into it, or drag across bars to zoom into that span.
   - **List:** entries grouped by day with daily totals.
@@ -19,6 +20,7 @@ A self-hosted time tracking app. You organize work as categories, then projects,
     - **⌘-drag** (Ctrl-drag) a block to move it to another time or day; its length and duration stay the same. A plain drag doesn't move it, so entries can't be shifted by accident.
     - **Drag the top or bottom edge** to change the start or end; the duration becomes the new length after you confirm (Cancel puts the entry back). In the entry dialog the duration stays fixed: changing the start or the duration moves the end, changing the end moves the start.
     - Changes snap to 15 minutes and are saved immediately; `Esc` during a drag cancels it.
+    - **Double-click free time** to create an entry there: the dialog opens with that day and time (rounded down to 15 minutes) and one hour.
     - Cluster-mode entries have no clock times, so they appear in an all-day row instead.
     - It shows every day of the timespan, the same entries as the list; long timespans scroll sideways and open at the latest days.
 - **Analytics screen.** Uses the same filters. Shows worked time, hrs./day and days worked, plus a timeline with one bar per day and that day's entries stacked in project colors.
@@ -58,8 +60,8 @@ A self-hosted time tracking app. You organize work as categories, then projects,
   | `c` | Customers: new customer. Projects: new task in the project under the cursor (or the project of the task under it); on a category or with no cursor, new project. Time entries: new time entry |
   | `d` | Duplicate the selected time entry: opens a new-entry dialog prefilled with its task, date, times, duration and note |
   | `s` | Start or stop the timer on the selected task or entry; with nothing selected, stop the running timer |
-  | `y` | Archive or unarchive the selected category, project or task |
-  | `#` | Delete the selected time entry (asks first) |
+  | `a` / `y` | Archive or unarchive the selected category, project or task |
+  | `Delete` / `Backspace` / `#` | Delete the checked time entries, or the one under the cursor (asks first) |
   | `v` | Time entries: switch between list and calendar |
   | `h` / `l` | Time entries, Analytics: previous / next timespan |
   | Click | Time entries: move the cursor to an entry |
