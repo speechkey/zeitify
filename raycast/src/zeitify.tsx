@@ -1,10 +1,12 @@
-// "Search Zeitify": one prompt over tasks, projects, categories and notes, with type-specific actions.
+// "Search Task": one prompt over tasks, projects, categories and notes, with type-specific actions.
 // Empty query: running timer, recent tasks and today's entries.
 import { Action, ActionPanel, Icon, List, openExtensionPreferences } from "@raycast/api";
 import { useMemo, useState } from "react";
 import { openInZeitify, refreshMenuBar } from "./api";
+import { NewTaskForm } from "./components/forms";
 import {
   CategoryListItem,
+  CreateTaskItem,
   EntryListItem,
   NoteListItem,
   ProjectListItem,
@@ -125,6 +127,15 @@ export function SearchView({
         />
       ) : (
         <List.EmptyView
+          actions={
+            <ActionPanel>
+              <Action.Push
+                icon={Icon.PlusCircle}
+                title={searching ? `Create Task “${query.trim()}”…` : "Create Task…"}
+                target={<NewTaskForm name={query.trim()} onSaved={ctx.refresh} />}
+              />
+            </ActionPanel>
+          }
           icon={Icon.MagnifyingGlass}
           title={searching ? "No matches" : "Nothing here yet"}
           description={
@@ -192,6 +203,11 @@ export function SearchView({
                 <NoteListItem key={`${m.task_id}-${m.note}`} match={m} ctx={ctx} />
               ))}
               {showAll("notes", noteResults.length)}
+            </List.Section>
+          )}
+          {searching && (scope === "all" || scope === "tasks") && (
+            <List.Section title="Create">
+              <CreateTaskItem name={query.trim()} ctx={ctx} />
             </List.Section>
           )}
         </>

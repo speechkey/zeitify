@@ -211,6 +211,24 @@ describe("search command: query", () => {
     expect(archived.actions).toContain("Open in Zeitify");
   });
 
+  it("searching ends with an item that creates a task named like the query", () => {
+    const sections = render({ initialQuery: "Code review" });
+    expect(sections.at(-1)!.title).toBe("Create");
+    expect(sections.at(-1)!.items[0].title).toBe("Create Task “Code review”…");
+    expect(sections.at(-1)!.items[0].actions[0]).toBe("Create Task…");
+    expect(render({ initialQuery: "review", initialScope: "tasks" }).at(-1)!.title).toBe("Create");
+    expect(render({ initialQuery: "review", initialScope: "notes" }).map((s) => s.title)).not.toContain("Create");
+    expect(render({ initialScope: "tasks" }).map((s) => s.title)).not.toContain("Create");
+  });
+
+  it("tasks offer a new task in their project; archived ones don't", () => {
+    const [design] = render({ initialQuery: "design", initialScope: "tasks" })[0].items;
+    expect(design.actions).toContain("New Task in Website relaunch…");
+    const archived = render({ initialQuery: "legacy", initialScope: "archived" }).find((s) => s.title === "Tasks")!
+      .items[0];
+    expect(archived.actions).not.toContain("New Task in Website relaunch…");
+  });
+
   it("categories drill in on ↵", () => {
     const cats = render({ initialQuery: "clients", initialScope: "categories" })[0];
     expect(cats.items[0].title).toBe("Clients");
@@ -219,6 +237,7 @@ describe("search command: query", () => {
 
   it("every item type can be opened in the browser", () => {
     for (const s of render({ initialQuery: "e" })) {
+      if (s.title === "Create") continue;
       for (const item of s.items.filter((i) => !i.title.startsWith("Show all"))) {
         expect(
           item.actions.some((a) => a.startsWith("Open") && a.includes("Zeitify")),
@@ -241,7 +260,7 @@ describe("menu bar", () => {
     expect(items).not.toContain("Legacy QA");
     expect(items).toContain("Today: 01:12"); // 30 min logged + 42 running
     expect(items).toEqual(
-      expect.arrayContaining(["Projects", "Time Entries", "Analytics", "Log Time…", "Search Zeitify…"]),
+      expect.arrayContaining(["Projects", "Time Entries", "Analytics", "Create Task…", "Search Task…"]),
     );
   });
 });

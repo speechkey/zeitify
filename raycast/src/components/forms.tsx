@@ -1,6 +1,6 @@
 import { Action, ActionPanel, Form, Icon, showHUD, showToast, Toast, useNavigation } from "@raycast/api";
 import { useMemo, useState } from "react";
-import { client, refreshMenuBar, showError } from "../api";
+import { client, refreshMenuBar, showError, startTimer } from "../api";
 import { useCatalog } from "../hooks";
 import { lastUsedTask, PATH_SEPARATOR } from "../lib/catalog";
 import { atMinutes, clock, fmtHM, fromUnix, parseClock, parseDuration, startOfDay } from "../lib/format";
@@ -40,33 +40,102 @@ export function NoteForm({
   );
 }
 
-export function NewTaskForm({ project, onSaved }: { project: Project; onSaved?: () => void }) {
+interface NewTaskFormProps {
+  /** Preselected project; the dropdown still allows another one. */
+  project?: Project;
+  /** Prefilled name (e.g. the search query). */
+  name?: string;
+  onSaved?: () => void;
+  /** Used as a top-level command: confirm with a HUD (closes Raycast) instead of popping. */
+  isRoot?: boolean;
+}
+
+/**
+ * Create a task in a project, optionally starting its timer right away. Without a preset project
+ * the most recently worked one is preselected; archived projects are not offered.
+ */
+export function NewTaskForm({ project: preset, name: name0 = "", onSaved, isRoot = false }: NewTaskFormProps) {
   const { pop } = useNavigation();
-  const [error, setError] = useState<string | undefined>();
+  const { data: catalog, isLoading } = useCatalog();
+  const [name, setName] = useState(name0);
+  const [chosen, setChosen] = useState(preset ? String(preset.id) : "");
+  const [errors, setErrors] = useState<{ name?: string; project?: string }>({});
+
+  const projects = useMemo(
+    () =>
+      (catalog?.projects ?? [])
+        .filter((p) => !p.project.effectively_archived || String(p.project.id) === chosen)
+        .sort((a, b) => (b.project.last_worked ?? 0) - (a.project.last_worked ?? 0)),
+    [catalog, chosen],
+  );
+  // Until the user picks one (or the catalog loads), fall back to the most recent project.
+  const projectId = chosen || String(projects[0]?.project.id ?? "");
+  const project = projects.find((p) => String(p.project.id) === projectId)?.project ?? preset;
+
+  async function submit(start: boolean) {
+    const trimmed = name.trim();
+    const next = { name: trimmed ? undefined : "Name is required", project: project ? undefined : "Pick a project" };
+    setErrors(next);
+    if (!trimmed || !project) return;
+    try {
+      const task = await client().createTask(project.id, trimmed);
+      const label = `${task.name} (${project.name})`;
+      if (start) {
+        // startTimer reports success or failure itself.
+        await startTimer(task.id, label, "", isRoot ? "hud" : "toast");
+      } else if (isRoot) {
+        await showHUD(`Created ${label}`);
+      } else {
+        await showToast({ style: Toast.Style.Success, title: `Created ${label}` });
+      }
+      onSaved?.();
+      if (!isRoot) pop();
+    } catch (err) {
+      await showError(err, "Could not create the task");
+    }
+  }
+
   return (
     <Form
-      navigationTitle={`New Task in ${project.name}`}
+      navigationTitle={preset ? `New Task in ${preset.name}` : "New Task"}
+      isLoading={isLoading}
       actions={
         <ActionPanel>
-          <Action.SubmitForm
-            icon={Icon.Check}
-            title="Create Task"
-            onSubmit={async ({ name }: { name: string }) => {
-              if (!name.trim()) return setError("Name is required");
-              try {
-                await client().createTask(project.id, name.trim());
-                await showToast({ style: Toast.Style.Success, title: `Created ${name.trim()}` });
-                onSaved?.();
-                pop();
-              } catch (err) {
-                await showError(err, "Could not create the task");
-              }
-            }}
-          />
+          <Action.SubmitForm icon={Icon.Check} title="Create Task" onSubmit={() => submit(false)} />
+          <Action.SubmitForm icon={Icon.Play} title="Create and Start Timer" onSubmit={() => submit(true)} />
         </ActionPanel>
       }
     >
-      <Form.TextField id="name" title="Name" error={error} onChange={() => setError(undefined)} autoFocus />
+      <Form.TextField
+        id="name"
+        title="Name"
+        value={name}
+        error={errors.name}
+        onChange={(v) => {
+          setName(v);
+          setErrors((e) => ({ ...e, name: undefined }));
+        }}
+        autoFocus
+      />
+      <Form.Dropdown
+        id="project"
+        title="Project"
+        value={projectId}
+        error={errors.project}
+        onChange={(v) => {
+          setChosen(v);
+          setErrors((e) => ({ ...e, project: undefined }));
+        }}
+      >
+        {projects.map((p) => (
+          <Form.Dropdown.Item
+            key={p.project.id}
+            value={String(p.project.id)}
+            title={[p.category?.name, p.project.name].filter(Boolean).join(PATH_SEPARATOR)}
+            icon={{ source: Icon.CircleFilled, tintColor: p.project.color }}
+          />
+        ))}
+      </Form.Dropdown>
       <Form.Description text="Rate, rounding and other settings can be set in the web app." />
     </Form>
   );
@@ -79,8 +148,6 @@ interface EntryFormProps {
   copyOf?: Entry;
   defaults?: { projectId?: number; taskId?: number };
   onSaved?: () => void;
-  /** Used as a top-level command: confirm with a HUD (closes Raycast) instead of popping. */
-  isRoot?: boolean;
 }
 
 /**
@@ -88,7 +155,7 @@ interface EntryFormProps {
  * duration (which stays editable, 0 allowed); an end before the start means the next day;
  * cluster-mode projects have no clock times (end = start + duration).
  */
-export function EntryForm({ item, copyOf, defaults, onSaved, isRoot = false }: EntryFormProps) {
+export function EntryForm({ item, copyOf, defaults, onSaved }: EntryFormProps) {
   const { pop } = useNavigation();
   const { data: catalog, isLoading } = useCatalog();
   const source = item ?? copyOf;
@@ -155,12 +222,8 @@ export function EntryForm({ item, copyOf, defaults, onSaved, isRoot = false }: E
       await refreshMenuBar();
       onSaved?.();
       const message = `${item ? "Updated" : "Logged"} ${fmtHM(saved.duration)} · ${saved.task_name}`;
-      if (isRoot) {
-        await showHUD(message);
-      } else {
-        await showToast({ style: Toast.Style.Success, title: message });
-        pop();
-      }
+      await showToast({ style: Toast.Style.Success, title: message });
+      pop();
     } catch (err) {
       await showError(err, "Could not save the entry");
     }

@@ -82,7 +82,7 @@ export default function Command() {
         ))}
         <MenuBarExtra.Item
           icon={Icon.MagnifyingGlass}
-          title="Search Zeitify…"
+          title="Search Task…"
           onAction={() => launchCommand({ name: "zeitify", type: LaunchType.UserInitiated })}
         />
       </MenuBarExtra.Section>
@@ -94,9 +94,9 @@ export default function Command() {
           onAction={() => openScreen("entries")}
         />
         <MenuBarExtra.Item
-          icon={Icon.PlusCircle}
-          title="Log Time…"
-          onAction={() => launchCommand({ name: "log-time", type: LaunchType.UserInitiated })}
+          icon={Icon.NewDocument}
+          title="Create Task…"
+          onAction={() => launchCommand({ name: "create-task", type: LaunchType.UserInitiated })}
         />
         <MenuBarExtra.Submenu icon={Icon.Globe} title="Open Zeitify">
           <MenuBarExtra.Item title="Projects" onAction={() => openScreen("projects")} />

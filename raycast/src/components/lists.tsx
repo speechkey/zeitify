@@ -1,10 +1,11 @@
-import { List } from "@raycast/api";
+import { Action, ActionPanel, Icon, List } from "@raycast/api";
 import { usePromise } from "@raycast/utils";
 import { useMemo } from "react";
 import { showError } from "../api";
 import { useCatalog, useTimer } from "../hooks";
 import { dateKey, fmtDay, fmtHM, fromUnix } from "../lib/format";
 import type { Entry } from "../lib/types";
+import { NewTaskForm } from "./forms";
 import type { Ctx } from "./items";
 import { EntryListItem, ProjectListItem, TaskListItem } from "./items";
 
@@ -45,9 +46,24 @@ export function ProjectTasksList({
         ),
     [ctx.catalog, projectId],
   );
+  const project = ctx.catalog?.projects.find((p) => p.project.id === projectId)?.project;
   return (
     <List navigationTitle={title} searchBarPlaceholder={`Search tasks in ${title}…`} isLoading={ctx.isLoading}>
-      <List.EmptyView title="No tasks" description="Create one with ⌘N on the project." />
+      <List.EmptyView
+        title="No tasks"
+        description="Press ↵ to create one."
+        actions={
+          project && (
+            <ActionPanel>
+              <Action.Push
+                icon={Icon.PlusCircle}
+                title="Create Task…"
+                target={<NewTaskForm project={project} onSaved={ctx.refresh} />}
+              />
+            </ActionPanel>
+          )
+        }
+      />
       {tasks.map((item) => (
         <TaskListItem key={item.task.id} item={item} ctx={ctx} showPath={false} />
       ))}

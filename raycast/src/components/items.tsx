@@ -181,6 +181,14 @@ export function TaskListItem({ item, ctx, showPath = true }: { item: TaskItem; c
               target={<EntryForm defaults={{ taskId: task.id, projectId: project.id }} onSaved={ctx.refresh} />}
             />
           )}
+          {!archived && (
+            <Action.Push
+              icon={Icon.NewDocument}
+              title={`New Task in ${project.name}…`}
+              shortcut={Keyboard.Shortcut.Common.New}
+              target={<NewTaskForm project={project} onSaved={ctx.refresh} />}
+            />
+          )}
           <Action.Push
             icon={Icon.List}
             title="Show Entries"
@@ -199,6 +207,29 @@ export function TaskListItem({ item, ctx, showPath = true }: { item: TaskItem; c
             title="Copy Path"
             content={`${item.path}${PATH_SEPARATOR}${task.name}`}
             shortcut={Keyboard.Shortcut.Common.Copy}
+          />
+          <RefreshAction ctx={ctx} />
+        </ActionPanel>
+      }
+    />
+  );
+}
+
+// ---------- create ----------
+
+/** "Create Task "query"…" at the end of search results: the query becomes the name. */
+export function CreateTaskItem({ name, ctx }: { name: string; ctx: Ctx }) {
+  return (
+    <List.Item
+      id="create-task"
+      icon={Icon.PlusCircle}
+      title={`Create Task “${name}”…`}
+      actions={
+        <ActionPanel>
+          <Action.Push
+            icon={Icon.PlusCircle}
+            title="Create Task…"
+            target={<NewTaskForm name={name} onSaved={ctx.refresh} />}
           />
           <RefreshAction ctx={ctx} />
         </ActionPanel>

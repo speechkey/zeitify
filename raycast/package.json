@@ -2,7 +2,7 @@
   "$schema": "https://www.raycast.com/schemas/extension.json",
   "name": "zeitify",
   "title": "Zeitify",
-  "description": "Track time with your self-hosted Zeitify: search tasks, projects and notes, start and stop timers, log time and see the running timer in the menu bar.",
+  "description": "Track time with your self-hosted Zeitify: search tasks, projects and notes, start and stop timers, create tasks, log time and see the running timer in the menu bar.",
   "icon": "icon.png",
   "author": "speechkey",
   "license": "MIT",
@@ -12,7 +12,7 @@
   "commands": [
     {
       "name": "zeitify",
-      "title": "Search Zeitify",
+      "title": "Search Task",
       "subtitle": "Zeitify",
       "description": "Search tasks, projects, categories and notes; start and stop timers, log and edit time.",
       "mode": "view",
@@ -83,11 +83,19 @@
       ]
     },
     {
-      "name": "log-time",
-      "title": "Log Time",
+      "name": "create-task",
+      "title": "Create Task",
       "subtitle": "Zeitify",
-      "description": "Add a time entry manually.",
-      "mode": "view"
+      "description": "Create a task in a project, optionally starting its timer.",
+      "mode": "view",
+      "arguments": [
+        {
+          "name": "name",
+          "type": "text",
+          "placeholder": "Task name",
+          "required": false
+        }
+      ]
     },
     {
       "name": "open-zeitify",
