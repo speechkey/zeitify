@@ -4,6 +4,8 @@ export {
   Archive,
   Calendar,
   Clock,
+  CloudSync,
+  CloudXmark,
   Download,
   EditPencil,
   Folder,
@@ -25,5 +27,6 @@ export {
   StatsReport,
   Table,
   Trash,
+  WarningTriangle,
   Xmark,
 } from 'iconoir-react'

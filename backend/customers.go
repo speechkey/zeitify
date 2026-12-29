@@ -30,18 +30,26 @@ type Customer struct {
 	HourlyRate *float64 `json:"hourly_rate"`
 
 	ProjectCount int64 `json:"project_count"` // computed, read-only
+
+	// Offline sync (sync.go): the row's version, sent back with updates; a create's client id.
+	Version  int64   `json:"version"`
+	ClientID *string `json:"client_id,omitempty"`
 }
 
 const customerSelect = `
 	SELECT c.id, c.name, c.timesheet_template, c.invoice_template, c.invoice_number_format, c.next_invoice_number,
-	       c.hourly_rate, (SELECT COUNT(*) FROM projects p WHERE p.customer_id = c.id)
+	       c.hourly_rate, (SELECT COUNT(*) FROM projects p WHERE p.customer_id = c.id), c.version
 	FROM customers c`
 
 func scanCustomer(s interface{ Scan(...any) error }) (Customer, error) {
 	var c Customer
 	err := s.Scan(&c.ID, &c.Name, &c.TimesheetTemplate, &c.InvoiceTemplate, &c.InvoiceNumberFormat,
-		&c.NextInvoiceNumber, &c.HourlyRate, &c.ProjectCount)
+		&c.NextInvoiceNumber, &c.HourlyRate, &c.ProjectCount, &c.Version)
 	return c, err
+}
+
+func (a *App) getCustomer(id int64) (any, error) {
+	return scanCustomer(a.db.QueryRow(customerSelect+` WHERE c.id = ?`, id))
 }
 
 func (a *App) listCustomers(w http.ResponseWriter, r *http.Request) {
@@ -92,6 +100,7 @@ func decodeCustomer(r *http.Request) (Customer, error) {
 	if err := nonNegative("hourly_rate", c.HourlyRate); err != nil {
 		return c, err
 	}
+	c.ClientID = normClientID(c.ClientID)
 	// Reject templates that don't parse, so mistakes show up when saving, not when rendering.
 	for label, tmpl := range map[string]string{"timesheet": c.TimesheetTemplate, "invoice": c.InvoiceTemplate} {
 		if _, err := parseTemplate(tmpl, ""); err != nil {
@@ -107,17 +116,28 @@ func (a *App) createCustomer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	if answerReplayedCreate(w, a.db, "customers", c.ClientID, a.getCustomer) {
+		return
+	}
 	res, err := a.db.Exec(`
 		INSERT INTO customers (name, timesheet_template, invoice_template, invoice_number_format, next_invoice_number,
-		                       hourly_rate)
-		VALUES (?, ?, ?, ?, ?, ?)`,
-		c.Name, c.TimesheetTemplate, c.InvoiceTemplate, c.InvoiceNumberFormat, c.NextInvoiceNumber, c.HourlyRate)
+		                       hourly_rate, client_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		c.Name, c.TimesheetTemplate, c.InvoiceTemplate, c.InvoiceNumberFormat, c.NextInvoiceNumber, c.HourlyRate, c.ClientID)
+	if isUniqueClientID(err) && answerReplayedCreate(w, a.db, "customers", c.ClientID, a.getCustomer) {
+		return
+	}
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	c.ID, _ = res.LastInsertId()
-	writeJSON(w, http.StatusCreated, c)
+	id, _ := res.LastInsertId()
+	out, err := a.getCustomer(id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 func (a *App) updateCustomer(w http.ResponseWriter, r *http.Request) {
@@ -131,15 +151,16 @@ func (a *App) updateCustomer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := checkAffected(a.db.Exec(`
+	res, err := a.db.Exec(`
 		UPDATE customers SET name = ?, timesheet_template = ?, invoice_template = ?, invoice_number_format = ?,
 		       next_invoice_number = ?, hourly_rate = ?
-		WHERE id = ?`,
-		c.Name, c.TimesheetTemplate, c.InvoiceTemplate, c.InvoiceNumberFormat, c.NextInvoiceNumber, c.HourlyRate, id)); err != nil {
-		writeErr(w, err)
+		WHERE id = ?`+versionCond,
+		c.Name, c.TimesheetTemplate, c.InvoiceTemplate, c.InvoiceNumberFormat, c.NextInvoiceNumber, c.HourlyRate, id, c.Version, c.Version)
+	if err := checkVersioned(a.db, "customers", id, res, err); err != nil {
+		writeChangeErr(w, err, func() (any, error) { return a.getCustomer(id) })
 		return
 	}
-	out, err := scanCustomer(a.db.QueryRow(customerSelect+` WHERE c.id = ?`, id))
+	out, err := a.getCustomer(id)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -154,17 +175,24 @@ func (a *App) deleteCustomer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	version, err := queryVersion(r)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 	tx, err := a.db.Begin()
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`UPDATE projects SET customer_id = NULL WHERE customer_id = ?`, id); err != nil {
-		writeErr(w, err)
+	res, err := tx.Exec(`DELETE FROM customers WHERE id = ?`+versionCond, id, version, version)
+	if err := checkVersioned(tx, "customers", id, res, err); err != nil {
+		tx.Rollback() // getCustomer needs the (only) connection
+		writeChangeErr(w, err, func() (any, error) { return a.getCustomer(id) })
 		return
 	}
-	if err := checkAffected(tx.Exec(`DELETE FROM customers WHERE id = ?`, id)); err != nil {
+	if _, err := tx.Exec(`UPDATE projects SET customer_id = NULL WHERE customer_id = ?`, id); err != nil {
 		writeErr(w, err)
 		return
 	}

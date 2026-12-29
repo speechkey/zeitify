@@ -1,12 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api'
 import Modal from './Modal'
+import Select from './Select'
 import { useConfirm } from './Confirm'
 import { OpenNewWindow, Refresh, Trash } from '../icons'
 import { pluginFor } from '../integrations'
 import { fmtHM, fromUnix, parseLocal, selectable, toDateInput, toTimeInput, toUnix } from '../utils'
 
 const numOrNull = (s) => (s === '' || s === null || s === undefined ? null : Number(s))
+/** Options for <Select>: records by id and name, optionally after an entry for "nothing". */
+const toOptions = (items) => items.map((x) => ({ value: x.id, label: x.name }))
+const NONE = { value: '', label: '— none —' }
 const strOrEmpty = (v) => (v === null || v === undefined ? '' : String(v))
 
 /** Parses "h:mm", "h" or "1.5" into minutes; returns null for empty and NaN for garbage. */
@@ -144,6 +148,12 @@ export function CategoryForm({ item, onSaved, onClose }) {
 
 const DEFAULT_COLORS = ['#4363d8', '#e6194b', '#3cb44b', '#f58231', '#911eb4', '#46a5a5', '#f032e6', '#9a6324']
 
+const TRACKING_MODES = [
+  { value: '', label: '— default (slot) —' },
+  { value: 'slot', label: 'Slot mode' },
+  { value: 'cluster', label: 'Cluster mode' },
+]
+
 export function ProjectForm({ item, defaults, onSaved, onClose }) {
   const [categories, setCategories] = useState([])
   const [projects, setProjects] = useState([])
@@ -204,12 +214,12 @@ export function ProjectForm({ item, defaults, onSaved, onClose }) {
       <div className="row">
         <label>
           Category
-          <select value={f.category_id} onChange={(e) => set({ category_id: e.target.value })}>
-            <option value="">— none —</option>
-            {selectable(categories, f.category_id).map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
+          <Select
+            label="Category"
+            value={f.category_id}
+            options={[NONE, ...toOptions(selectable(categories, f.category_id))]}
+            onChange={(v) => set({ category_id: v })}
+          />
         </label>
         <label>
           Color *
@@ -221,12 +231,12 @@ export function ProjectForm({ item, defaults, onSaved, onClose }) {
       </div>
       <label>
         Customer
-        <select value={f.customer_id} onChange={(e) => set({ customer_id: e.target.value })}>
-          <option value="">— none —</option>
-          {customers.map((c) => (
-            <option key={c.id} value={c.id}>{c.name}</option>
-          ))}
-        </select>
+        <Select
+          label="Customer"
+          value={f.customer_id}
+          options={[NONE, ...toOptions(customers)]}
+          onChange={(v) => set({ customer_id: v })}
+        />
         <small className="hint">Timesheets and invoices for this project's time entries use the customer's templates.</small>
       </label>
       <div className="row">
@@ -259,11 +269,12 @@ export function ProjectForm({ item, defaults, onSaved, onClose }) {
       </div>
       <label>
         Timer tracking mode
-        <select value={f.tracking_mode} onChange={(e) => set({ tracking_mode: e.target.value })}>
-          <option value="">— default (slot) —</option>
-          <option value="slot">Slot mode</option>
-          <option value="cluster">Cluster mode</option>
-        </select>
+        <Select
+          label="Timer tracking mode"
+          value={f.tracking_mode}
+          options={TRACKING_MODES}
+          onChange={(v) => set({ tracking_mode: v })}
+        />
         <small className="hint">
           {f.tracking_mode === 'cluster'
             ? 'Recorded times of the same task are merged into one sum per day. Start and end times are not displayed.'
@@ -272,12 +283,13 @@ export function ProjectForm({ item, defaults, onSaved, onClose }) {
       </label>
       <label>
         Copy tasks from
-        <select value={f.copy_tasks_from} disabled={!!item} onChange={(e) => set({ copy_tasks_from: e.target.value })}>
-          <option value="">— none —</option>
-          {selectable(projects, f.copy_tasks_from).filter((p) => p.id !== item?.id).map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
-          ))}
-        </select>
+        <Select
+          label="Copy tasks from"
+          disabled={!!item}
+          value={f.copy_tasks_from}
+          options={[NONE, ...toOptions(selectable(projects, f.copy_tasks_from).filter((p) => p.id !== item?.id))]}
+          onChange={(v) => set({ copy_tasks_from: v })}
+        />
         {!item && <small className="hint">The tasks of the selected project are copied when this project is created.</small>}
       </label>
       {item && <ArchivedCheckbox checked={f.archived} onChange={(v) => set({ archived: v })} hint="Hides the project with all its tasks." />}
@@ -286,6 +298,13 @@ export function ProjectForm({ item, defaults, onSaved, onClose }) {
 }
 
 // ---------- task ----------
+
+const ROUNDING_MINUTES = [NONE, ...[1, 5, 6, 10, 15, 30, 60].map((n) => ({ value: n, label: `${n} minutes` }))]
+const ROUNDING_METHODS = [
+  { value: 'down', label: 'Down' },
+  { value: 'nearest', label: 'Nearest' },
+  { value: 'up', label: 'Up' },
+]
 
 /**
  * The data fetched for a task's reference, shown by the integration's frontend plugin, with
@@ -385,12 +404,14 @@ export function TaskForm({ item: initialItem, defaults, onSaved, onClose, notify
     >
       <label>
         Project *
-        <select required value={f.project_id} onChange={(e) => set({ project_id: e.target.value })}>
-          <option value="" disabled>Select a project</option>
-          {selectable(projects, f.project_id).map((p) => (
-            <option key={p.id} value={p.id}>{p.name}</option>
-          ))}
-        </select>
+        <Select
+          label="Project"
+          required
+          placeholder="Select a project"
+          value={f.project_id}
+          options={toOptions(selectable(projects, f.project_id))}
+          onChange={(v) => set({ project_id: v })}
+        />
       </label>
       <label>
         Name *
@@ -442,20 +463,22 @@ export function TaskForm({ item: initialItem, defaults, onSaved, onClose, notify
       <div className="row">
         <label>
           Time rounding
-          <select value={f.rounding_minutes} onChange={(e) => set({ rounding_minutes: e.target.value })}>
-            <option value="">— none —</option>
-            {[1, 5, 6, 10, 15, 30, 60].map((n) => (
-              <option key={n} value={n}>{n} minutes</option>
-            ))}
-          </select>
+          <Select
+            label="Time rounding"
+            value={f.rounding_minutes}
+            options={ROUNDING_MINUTES}
+            onChange={(v) => set({ rounding_minutes: v })}
+          />
         </label>
         <label>
           Rounding method
-          <select value={f.rounding_method} disabled={!f.rounding_minutes} onChange={(e) => set({ rounding_method: e.target.value })}>
-            <option value="down">Down</option>
-            <option value="nearest">Nearest</option>
-            <option value="up">Up</option>
-          </select>
+          <Select
+            label="Rounding method"
+            disabled={!f.rounding_minutes}
+            value={f.rounding_method}
+            options={ROUNDING_METHODS}
+            onChange={(v) => set({ rounding_method: v })}
+          />
         </label>
       </div>
       <label className="checkbox">
@@ -482,7 +505,7 @@ export function EntryForm({ item, copyOf, defaults, onSaved, onClose }) {
   const end0 = source ? fromUnix(source.end) : new Date(start0.getTime() + 3600 * 1000)
   const [f, setF] = useState(() => ({
     project_id: strOrEmpty(source?.project_id ?? defaults?.project_id),
-    task_id: strOrEmpty(source?.task_id),
+    task_id: strOrEmpty(source?.task_id ?? defaults?.task_id),
     date: toDateInput(start0),
     start: toTimeInput(start0),
     end: toTimeInput(end0),
@@ -497,10 +520,11 @@ export function EntryForm({ item, copyOf, defaults, onSaved, onClose }) {
     api.tasks.list().then(setTasks)
   }, [])
 
-  // Start where the user most likely types: a new entry at the project (or the task, when the
-  // project is preset), a duplicate at the date (usually another day), an edit at the duration.
+  // Start where the user most likely types: a new entry at the project (the task when the
+  // project is preset, the duration when the task is too), a duplicate at the date (usually
+  // another day), an edit at the duration.
   useEffect(() => {
-    const field = item ? 'duration' : copyOf ? 'date' : f.project_id ? 'task' : 'project'
+    const field = item ? 'duration' : copyOf ? 'date' : f.task_id ? 'duration' : f.project_id ? 'task' : 'project'
     refs[field].current?.focus()
     if (field === 'duration') refs.duration.current?.select() // typing replaces it
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
@@ -573,29 +597,30 @@ export function EntryForm({ item, copyOf, defaults, onSaved, onClose }) {
       <div className="row">
         <label>
           Project
-          <select
+          <Select
+            label="Project"
             ref={refs.project}
             required
+            placeholder="Select a project"
             value={f.project_id}
-            onChange={(e) => {
-              setF({ ...f, project_id: e.target.value, task_id: '' })
+            options={toOptions(selectable(projects, f.project_id))}
+            onChange={(v) => {
+              setF({ ...f, project_id: v, task_id: '' })
               refs.task.current?.focus() // next: pick the task
             }}
-          >
-            <option value="" disabled>Select a project</option>
-            {selectable(projects, f.project_id).map((p) => (
-              <option key={p.id} value={p.id}>{p.name}</option>
-            ))}
-          </select>
+          />
         </label>
         <label>
           Task *
-          <select ref={refs.task} required value={f.task_id} onChange={(e) => set({ task_id: e.target.value })}>
-            <option value="" disabled>Select a task</option>
-            {projectTasks.map((t) => (
-              <option key={t.id} value={t.id}>{t.name}</option>
-            ))}
-          </select>
+          <Select
+            label="Task"
+            ref={refs.task}
+            required
+            placeholder="Select a task"
+            value={f.task_id}
+            options={toOptions(projectTasks)}
+            onChange={(v) => set({ task_id: v })}
+          />
         </label>
       </div>
       <div className="row">

@@ -25,11 +25,15 @@ type Entry struct {
 	CategoryName *string `json:"category_name"`
 	CustomerID   *int64  `json:"customer_id"` // the project's customer
 	CustomerName *string `json:"customer_name"`
+
+	// Offline sync (sync.go): the row's version, sent back with updates; a create's client id.
+	Version  int64   `json:"version"`
+	ClientID *string `json:"client_id,omitempty"`
 }
 
 const entrySelect = `
 	SELECT e.id, e.task_id, e.start_at, e.end_at, e.duration, e.note,
-	       t.name, p.id, p.name, p.color, COALESCE(p.tracking_mode, 'slot'), c.name, p.customer_id, cu.name
+	       t.name, p.id, p.name, p.color, COALESCE(p.tracking_mode, 'slot'), c.name, p.customer_id, cu.name, e.version
 	FROM time_entries e
 	JOIN tasks t ON t.id = e.task_id
 	JOIN projects p ON p.id = t.project_id
@@ -40,7 +44,7 @@ func scanEntry(s interface{ Scan(...any) error }) (Entry, error) {
 	var e Entry
 	err := s.Scan(&e.ID, &e.TaskID, &e.Start, &e.End, &e.Duration, &e.Note,
 		&e.TaskName, &e.ProjectID, &e.ProjectName, &e.ProjectColor, &e.TrackingMode, &e.CategoryName,
-		&e.CustomerID, &e.CustomerName)
+		&e.CustomerID, &e.CustomerName, &e.Version)
 	return e, err
 }
 
@@ -161,6 +165,7 @@ func decodeEntry(r *http.Request) (Entry, error) {
 		return e, badRequest("duration must not be negative")
 	}
 	e.Note = strings.TrimSpace(e.Note)
+	e.ClientID = normClientID(e.ClientID)
 	return e, nil
 }
 
@@ -184,8 +189,15 @@ func (a *App) createEntry(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	res, err := a.db.Exec(`INSERT INTO time_entries (task_id, start_at, end_at, duration, note) VALUES (?, ?, ?, ?, ?)`,
-		e.TaskID, e.Start, e.End, *e.Duration, e.Note)
+	get := func(id int64) (any, error) { return getEntry(a.db, id) }
+	if answerReplayedCreate(w, a.db, "time_entries", e.ClientID, get) {
+		return
+	}
+	res, err := a.db.Exec(`INSERT INTO time_entries (task_id, start_at, end_at, duration, note, client_id) VALUES (?, ?, ?, ?, ?, ?)`,
+		e.TaskID, e.Start, e.End, *e.Duration, e.Note, e.ClientID)
+	if isUniqueClientID(err) && answerReplayedCreate(w, a.db, "time_entries", e.ClientID, get) {
+		return
+	}
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -210,9 +222,10 @@ func (a *App) updateEntry(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := checkAffected(a.db.Exec(`UPDATE time_entries SET task_id = ?, start_at = ?, end_at = ?, duration = ?, note = ? WHERE id = ?`,
-		e.TaskID, e.Start, e.End, *e.Duration, e.Note, id)); err != nil {
-		writeErr(w, err)
+	res, err := a.db.Exec(`UPDATE time_entries SET task_id = ?, start_at = ?, end_at = ?, duration = ?, note = ? WHERE id = ?`+versionCond,
+		e.TaskID, e.Start, e.End, *e.Duration, e.Note, id, e.Version, e.Version)
+	if err := checkVersioned(a.db, "time_entries", id, res, err); err != nil {
+		writeChangeErr(w, err, func() (any, error) { return getEntry(a.db, id) })
 		return
 	}
 	out, err := getEntry(a.db, id)
@@ -229,8 +242,14 @@ func (a *App) deleteEntry(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := checkAffected(a.db.Exec(`DELETE FROM time_entries WHERE id = ?`, id)); err != nil {
+	version, err := queryVersion(r)
+	if err != nil {
 		writeErr(w, err)
+		return
+	}
+	res, err := a.db.Exec(`DELETE FROM time_entries WHERE id = ?`+versionCond, id, version, version)
+	if err := checkVersioned(a.db, "time_entries", id, res, err); err != nil {
+		writeChangeErr(w, err, func() (any, error) { return getEntry(a.db, id) })
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -247,6 +266,8 @@ type TimerState struct {
 	ProjectName  string `json:"project_name,omitempty"`
 	ProjectColor string `json:"project_color,omitempty"`
 	Note         string `json:"note"` // becomes the entry's note on stop unless stop sends its own
+	// Only in the reply to a start that stopped a running timer: the entry recorded for it.
+	Stopped *Entry `json:"stopped,omitempty"`
 }
 
 func timerState(q queryer) (TimerState, error) {
@@ -262,6 +283,37 @@ func timerState(q queryer) (TimerState, error) {
 	return s, err
 }
 
+// timerExpectation is sent by offline clients replaying timer actions (sync.go): the time of the
+// action ("at", unix seconds; default now) and the start time of the timer they saw running
+// ("expect_started_at"; 0 = none running, absent = don't check). A mismatch means the timer was
+// started or stopped elsewhere meanwhile, and the action is refused with 409 and the timer state.
+type timerExpectation struct {
+	At              *int64 `json:"at"`
+	ExpectStartedAt *int64 `json:"expect_started_at"`
+}
+
+// when returns the action's time: "at" if given, else now. A time in the future (the client's
+// clock runs ahead) counts as now.
+func (x timerExpectation) when() (int64, error) {
+	now := time.Now().Unix()
+	if x.At == nil {
+		return now, nil
+	}
+	if *x.At <= 0 {
+		return 0, badRequest("at must be unix seconds")
+	}
+	return min(*x.At, now), nil
+}
+
+// check compares the expectation with the timer state; on a mismatch it writes the 409 reply.
+func (x timerExpectation) check(w http.ResponseWriter, s TimerState) bool {
+	if x.ExpectStartedAt == nil || *x.ExpectStartedAt == s.StartedAt {
+		return true
+	}
+	writeJSON(w, http.StatusConflict, map[string]any{"error": "the timer was started or stopped elsewhere meanwhile", "conflict": true, "current": s})
+	return false
+}
+
 func (a *App) getTimer(w http.ResponseWriter, r *http.Request) {
 	s, err := timerState(a.db)
 	if err != nil {
@@ -275,6 +327,7 @@ func (a *App) startTimer(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		TaskID int64  `json:"task_id"`
 		Note   string `json:"note"`
+		timerExpectation
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, err)
@@ -284,12 +337,30 @@ func (a *App) startTimer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, badRequest("task_id is required"))
 		return
 	}
+	now, err := body.when()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
 	tx, err := a.db.Begin()
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	defer tx.Rollback()
+	current, err := timerState(tx)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	// The same start sent again (its reply got lost): it is already running.
+	if body.At != nil && current.Running && current.TaskID == body.TaskID && current.StartedAt == *body.At {
+		writeJSON(w, http.StatusOK, current)
+		return
+	}
+	if !body.check(w, current) {
+		return
+	}
 	var archived bool
 	err = tx.QueryRow(`
 		SELECT t.archived OR p.archived OR COALESCE(c.archived, 0)
@@ -307,9 +378,9 @@ func (a *App) startTimer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, badRequest("cannot start a timer on an archived task"))
 		return
 	}
-	now := time.Now().Unix()
 	// Starting a timer while another runs stops (and records) the running one.
-	if _, err := stopRunningTimer(tx, now, "", location(r)); err != nil {
+	stopped, err := stopRunningTimer(tx, now, "", location(r))
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
@@ -327,12 +398,15 @@ func (a *App) startTimer(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	s.Stopped = stopped
 	writeJSON(w, http.StatusOK, s)
 }
 
 func (a *App) stopTimer(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Note string `json:"note"`
+		Note     string  `json:"note"`
+		ClientID *string `json:"client_id"` // repeats of this stop return the first result
+		timerExpectation
 	}
 	if r.ContentLength != 0 {
 		if err := readJSON(r, &body); err != nil {
@@ -340,16 +414,58 @@ func (a *App) stopTimer(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	now, err := body.when()
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	clientID := normClientID(body.ClientID)
 	tx, err := a.db.Begin()
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
 	defer tx.Rollback()
-	entry, err := stopRunningTimer(tx, time.Now().Unix(), strings.TrimSpace(body.Note), location(r))
+	if clientID != nil {
+		var entryID *int64
+		err := tx.QueryRow(`SELECT entry_id FROM timer_stops WHERE client_id = ?`, *clientID).Scan(&entryID)
+		if err == nil {
+			var entry *Entry
+			if entryID != nil {
+				if e, err := getEntry(tx, *entryID); err == nil { // nil when deleted since
+					entry = &e
+				}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"entry": entry})
+			return
+		}
+		if err != sql.ErrNoRows {
+			writeErr(w, err)
+			return
+		}
+	}
+	current, err := timerState(tx)
 	if err != nil {
 		writeErr(w, err)
 		return
+	}
+	if !body.check(w, current) {
+		return
+	}
+	entry, err := stopRunningTimer(tx, now, strings.TrimSpace(body.Note), location(r))
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	if clientID != nil {
+		var entryID *int64
+		if entry != nil {
+			entryID = &entry.ID
+		}
+		if _, err := tx.Exec(`INSERT INTO timer_stops (client_id, entry_id, stopped_at) VALUES (?, ?, ?)`, *clientID, entryID, now); err != nil {
+			writeErr(w, err)
+			return
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		writeErr(w, err)
@@ -362,6 +478,7 @@ func (a *App) stopTimer(w http.ResponseWriter, r *http.Request) {
 func (a *App) setTimerNote(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Note *string `json:"note"`
+		timerExpectation
 	}
 	if err := readJSON(r, &body); err != nil {
 		writeErr(w, err)
@@ -370,6 +487,16 @@ func (a *App) setTimerNote(w http.ResponseWriter, r *http.Request) {
 	if body.Note == nil {
 		writeErr(w, badRequest("note is required"))
 		return
+	}
+	if body.ExpectStartedAt != nil {
+		current, err := timerState(a.db)
+		if err != nil {
+			writeErr(w, err)
+			return
+		}
+		if !body.check(w, current) {
+			return
+		}
 	}
 	res, err := a.db.Exec(`UPDATE timer SET note = ? WHERE id = 1`, strings.TrimSpace(*body.Note))
 	if err := checkAffected(res, err); err != nil {

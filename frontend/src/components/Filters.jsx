@@ -5,6 +5,7 @@ import { rangeName, customFilter, shiftFilter } from '../timeRange'
 import Histogram from './Histogram'
 import ProjectMultiSelect from './ProjectMultiSelect'
 import TimePicker from './TimePicker'
+import { Xmark } from '../icons'
 import { selectable } from '../utils'
 
 /**
@@ -15,8 +16,10 @@ import { selectable } from '../utils'
 export default function Filters({ filter, setFilter, version, entries, center, children }) {
   const [projects, setProjects] = useState([])
   const [customers, setCustomers] = useState([])
+  const [tasks, setTasks] = useState([])
   useEffect(() => {
     api.projects.list().then(setProjects).catch(() => {})
+    api.tasks.list().then(setTasks).catch(() => {})
     api.customers.list().then(setCustomers).catch(() => {})
   }, [version])
 
@@ -43,6 +46,14 @@ export default function Filters({ filter, setFilter, version, entries, center, c
             value={filter.projectIds}
             onChange={(projectIds) => set({ projectIds })}
           />
+          {filter.taskId && (
+            <span className="filter-chip">
+              Task: {tasks.find((t) => t.id === filter.taskId)?.name ?? `#${filter.taskId}`}
+              <button type="button" className="icon" title="Show all tasks" aria-label="Remove the task filter" onClick={() => set({ taskId: null })}>
+                <Xmark />
+              </button>
+            </span>
+          )}
         </div>
         <div className="filter-group filter-center">{center}</div>
         <div className="filter-group filter-actions">{children}</div>

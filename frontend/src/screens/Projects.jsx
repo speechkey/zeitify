@@ -182,6 +182,13 @@ export default function Projects({ version, refresh, timer, onStart, onStop, not
     '@new-project': { run: newProject, label: 'New project' },
     a: archive,
     y: archive,
+    // The task's time entries, over all time (the task filter is removable on Time entries).
+    t: {
+      run: () => current?.kind === 'task' && (location.hash = `entries?task=${current.item.id}&preset=all`),
+      label: 'Show time entries of the task',
+      detail: name,
+      enabled: current?.kind === 'task',
+    },
     s: {
       run: () => {
         if (timerTask) toggleTimer(timerTask)

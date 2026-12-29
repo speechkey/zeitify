@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { NavArrowDown } from '../icons'
-import { effective, filterLabel, groupByCustomer, groupState, toggleGroup, toggleProject } from '../projectFilter'
+import { effective, filterLabel, groupByCustomer, groupState, isNone, toggleAll, toggleGroup, toggleProject } from '../projectFilter'
 
 const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 
 /**
  * Dropdown with checkboxes to pick any number of projects, grouped by customer. `value` is an
  * array of project ids; an empty array means "All projects", where every box is checked and
- * unchecking one keeps the others. A customer's box checks or unchecks all of its projects.
+ * unchecking one keeps the others; its own box unchecks or checks everything. A customer's box checks or unchecks all of its projects.
  * `projects` should already exclude archived projects (see utils.selectable), except selected ones.
  */
 export default function ProjectMultiSelect({ projects, customers = [], value, onChange }) {
@@ -55,7 +55,7 @@ export default function ProjectMultiSelect({ projects, customers = [], value, on
         aria-label="Project filter"
         aria-haspopup="listbox"
         aria-expanded={open}
-        title={names.join(', ') || 'All projects'}
+        title={names.join(', ') || label}
         onClick={() => setOpen((o) => !o)}
       >
         <span className="multiselect-label">{label}</span>
@@ -74,7 +74,12 @@ export default function ProjectMultiSelect({ projects, customers = [], value, on
           <div className="multiselect-options">
             {!query && (
               <label className="multiselect-option">
-                <input type="checkbox" checked={value.length === 0} onChange={() => onChange([])} />
+                <input
+                  type="checkbox"
+                  checked={value.length === 0}
+                  ref={(el) => el && (el.indeterminate = value.length > 0 && !isNone(value))}
+                  onChange={() => onChange(toggleAll(value))}
+                />
                 All projects
               </label>
             )}
@@ -108,7 +113,7 @@ export default function ProjectMultiSelect({ projects, customers = [], value, on
           </div>
           {value.length > 0 && (
             <button type="button" className="small ghost multiselect-clear" onClick={() => onChange([])}>
-              Clear selection
+              Show all projects
             </button>
           )}
         </div>

@@ -371,7 +371,7 @@ func TestArchiving(t *testing.T) {
 
 	// Archiving the category archives its projects and tasks effectively, not their own flag.
 	cat.Archived = true
-	call(t, srv, "PUT", "/api/categories/"+strconv.FormatInt(cat.ID, 10), cat, nil)
+	call(t, srv, "PUT", "/api/categories/"+strconv.FormatInt(cat.ID, 10), cat, &cat) // &cat: the new version
 	var projects []Project
 	call(t, srv, "GET", "/api/projects", nil, &projects)
 	for _, pr := range projects {

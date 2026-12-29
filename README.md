@@ -12,7 +12,7 @@ A self-hosted time tracking app. You organize work as categories, then projects,
   - Click a project to see its tasks, each with its total hh:mm.
   - Every task has a ▶/■ timer button. Only one timer runs at a time, and a bar under the header shows it with a live clock.
 - **Time entries screen.** Timespan picker, a project filter that selects any number of projects (shared with Analytics and the CSV export), and two views (switch with `v` or the List | Calendar control; the choice is remembered). You can add, edit and delete entries, and export to CSV.
-  - **Project filter:** projects are grouped by customer ("No customer" last). A customer's checkbox selects or clears all its projects (shown half-checked when only some are selected). Under *All projects* every project is checked, so unchecking one shows everything except it. The search matches project and customer names.
+  - **Project filter:** projects are grouped by customer ("No customer" last). A customer's checkbox selects or clears all its projects (shown half-checked when only some are selected). Under *All projects* every project is checked, so unchecking one shows everything except it; unchecking *All projects* itself unchecks everything, so you can then check just the ones you want. The search matches project and customer names.
   - **Timespan picker** (Kibana-style, also on Analytics): the button names the timespan and its dates; its menu offers *Last N days/weeks/months/years*, the common timespans (today, this week, last month, …), absolute dates and the five recently used timespans. ‹ › (or `h` / `l`) step to the previous or next timespan of the same length; whole months step by month.
   - **Histogram** under the filter bar: hours over the timespan as bars (per day up to two months, per week up to a year, per month beyond), stacked in project colors. Click a bar to zoom into it, or drag across bars to zoom into that span.
   - **List:** entries grouped by day with daily totals.
@@ -33,6 +33,7 @@ A self-hosted time tracking app. You organize work as categories, then projects,
   - Archiving a category hides it with all its projects and tasks; archiving a project hides its tasks; an archived task hides itself.
   - A category is also hidden when all of its projects are archived.
   - The **Show archived / Hide archived** button on the Projects page toggles them; archived items are then shown dimmed. The choice is remembered in the browser.
+  - Every select box is searchable: focus it and type to filter its options (accents and case don't matter), `↓`/`↑` to move, `Enter` or `Tab` to choose, `Esc` to keep the old value.
   - Archived items never appear in selectors (filters, entry/task/project forms, *copy tasks from*), except the value already selected on an item being edited.
   - Archived tasks can't start a timer. Their time entries stay in the entries list, analytics and exports.
 - **Timer note:** the running timer has a note, editable in the timer bar (Enter or click away to save, Esc to undo). It becomes the entry's note when the timer stops, and a note given at stop replaces it.
@@ -44,6 +45,7 @@ A self-hosted time tracking app. You organize work as categories, then projects,
 - **Customers, timesheets and invoices.** Customers have their own screen, the first tab: one row per customer with its rate, next invoice number and tracked time, expandable to its projects (a click opens the project), plus a *No customer* group. A customer has a name, an optional hourly rate (used when neither the project nor the task has one) and two HTML templates: one for timesheets, one for invoices. Projects can be assigned to a customer.
   - On Time entries, a click only moves the cursor. ⌘/Ctrl-click selects an entry (again to unselect; on a day header the whole day), or use ⌘/Ctrl+A, `x` or `* a`. Selected entries get a thin green border, and the focused entry a thin dark one. `Esc` clears the selection.
   - **Timesheet** opens the customer's timesheet in a new tab.
+  - **Timesheet PDF** opens it with the print dialog (Save as PDF), like invoices. Both are also in the command palette.
   - **Invoice** asks for the invoice number, dates and VAT, then opens the invoice with the print dialog (Save as PDF).
   - **Invoice numbers:** each customer has a number format (e.g. `{n}/{yyyy}` → `17/2026`) and a next-number counter. The dialog suggests the next number, and the counter advances when you use it.
   - Nothing about documents is stored; see [Timesheets and invoices](#timesheets-and-invoices).
@@ -57,8 +59,10 @@ A self-hosted time tracking app. You organize work as categories, then projects,
   | `j` / `k`, `↓` / `↑` | Next / previous item in the list. When Customers, Projects or Time entries load, the cursor starts on the first item |
   | `o` / `Enter` | Expand or collapse the selected customer, category or project |
   | `e` | Edit the selected item: customer, category, project, task or entry (or double-click it) |
-  | `c` | Customers: new customer. Projects: new task in the project under the cursor (or the project of the task under it); on a category or with no cursor, new project. Time entries: new time entry |
+  | `c` | Customers: new customer. Projects: new task in the project under the cursor (or the project of the task under it); on a category or with no cursor, new project. Time entries: new time entry on the day of the entry under the cursor, starting where it ends (one hour long; with a task filter, that task is preset) |
   | `d` | Duplicate the selected time entry: opens a new-entry dialog prefilled with its task, date, times, duration and note |
+  | `p` | Time entries: open Projects with the entry's task selected |
+  | `t` | Projects: open Time entries filtered to the task under the cursor, over all time (remove the filter with the × on the "Task: …" chip) |
   | `s` | Start or stop the timer on the selected task or entry; with nothing selected, stop the running timer |
   | `a` / `y` | Archive or unarchive the selected category, project or task |
   | `Delete` / `Backspace` / `#` | Delete the checked time entries, or the one under the cursor (asks first) |
@@ -315,15 +319,19 @@ backend/
   documents.go      timesheet/invoice rendering (Mustache) from selected entries
   templates/        built-in default timesheet and invoice templates (embedded)
   importexport.go   CSV import/export
+  sync.go           offline support: versions (409 on conflicts), client_id for repeat-safe creates
   app_test.go       HTTP-level tests
 frontend/
   vite.config.js    dev proxy /api -> :8080
   src/
     App.jsx         header, tabs (#customers/#projects/#entries/#analytics), timer bar, CSV import, toasts
-    api.js          fetch wrapper; sends X-Timezone on every request
+    api.js          API functions; records and the timer go through offline/sync.js
+    offline/        offline mode: sync.js (server or local copy, outbox, upload, conflicts),
+                    local.js (pure: filtering, joins, temporary ids), idb.js (IndexedDB)
+    timezone.js     the browser time zone, sent as X-Timezone
     utils.js        hh:mm formatting, "time ago", timespan presets, useNow()
     hotkeys.js      keyboard shortcut dispatcher (useHotkeys) and the help list
-    components/     Modal, Filters, forms (category/project/task/entry)
+    components/     Modal, Select (searchable select box), Filters, forms (category/project/task/entry)
       entries/      the time entry views: EntryList, EntryCalendar, useCalendarDrag (pointer
                     drag), calendarMath (pure: snapping, overlap layout, drag results),
                     SelectionBar, InvoiceDialog, documents.js (opening rendered documents)
@@ -360,9 +368,39 @@ Behaviour:
 - **Stopping a timer** rounds the elapsed time with the task's rule (default: nearest minute). In cluster mode the result is added to the task's existing entry for that day: `duration` is added, `start`/`end` widen, and notes are appended.
 - **"Day"** is computed in the client's time zone, sent as the `X-Timezone` header (or a `tz` query parameter). The default is the server's local zone.
 
+## Offline mode
+
+Zeitify keeps working when the server can't be reached (NAS asleep, VPN down, train). While the server answers, nothing changes: every request goes to it. Its answers are also kept in the browser (IndexedDB), and on start the app loads the lists plus the last 92 days of time entries for offline use.
+
+When the server is unreachable (network error, a 502/503/504 from a proxy, or no answer within 10 s):
+
+- A header badge shows **Offline · n waiting**. Everything stays editable: customers, categories, projects, tasks, time entries and the timer. Reads come from the local copy, so lists, the calendar and analytics show your offline changes. Computed numbers (project totals, "last worked") update after the upload.
+- Every change is stored in the browser **before** it counts as saved, so closing the tab or the browser loses nothing. Records created offline get temporary ids. Changes that use them (an entry on a task created offline) are uploaded after them, with the server's ids.
+- Timer start and stop keep the times you clicked, not the upload time. The server's rounding and cluster merge apply as usual.
+- Documents (timesheets, invoices), CSV import/export and Jira refreshes need the server. They are disabled or explain why while offline.
+
+When the server answers again (checked every 10 s, and when the browser reports a connection), the changes are uploaded **in order**, by one tab at a time. Nothing is lost or written twice, and nothing is overwritten unasked:
+
+- A create carries a `client_id`. Sent again because its reply got lost, it returns the record created the first time instead of a duplicate. Timer stops do the same.
+- An edit or delete carries the version of the record it was based on. If the record was changed elsewhere in the meantime (another tab, another device, Raycast), the server refuses it (409) and the upload **stops at it**. The badge turns into **Decide a conflict**, and the dialog shows your values next to the server's:
+  - **Keep mine** sends your change on top of the server's version. An edit of a record deleted on the server creates it again.
+  - **Keep the server's** drops your change. If it was a create, the changes that depend on it are dropped too, and the dialog says how many.
+  - A change the server refuses for other reasons (e.g. the task was archived meanwhile) can be retried or discarded.
+- The same version check protects online editing: saving something another tab or device changed after you opened it shows an error, and the current version is loaded instead of being overwritten.
+
+Opening the app without the server needs a service worker, which browsers only allow on **https://** or **http://localhost**. On a plain `http://192.168.…` address, an open tab works offline, but reloading it needs the server. Put Zeitify behind HTTPS (see [HTTPS / reverse proxy](#https--reverse-proxy)) to also reload offline.
+
+The local copy belongs to the browser profile. Clearing site data deletes it, including changes that haven't been uploaded yet.
+
 ## REST API
 
-JSON in and out. Errors come back as `{"error": "..."}` with 400 (validation or unknown reference), 404 or 500.
+JSON in and out. Errors come back as `{"error": "..."}` with 400 (validation or unknown reference), 404, 409 (conflict, see below) or 500.
+
+For offline clients (see [Offline mode](#offline-mode)):
+
+- Every record has a `version` that grows with each change. A PUT may send the `version` it is based on, and a DELETE `?version=N`. If the record changed since, nothing is written and the reply is 409 `{"error", "conflict": true, "current": <record>}`. Without a version (or with 0) there is no check.
+- POST creates may send a `client_id` (any string up to 100 characters). A repeated create with the same `client_id` returns the first record (200) instead of creating another.
+- `POST /api/timer/start`, `POST /api/timer/stop` and `PATCH /api/timer` accept `at` (unix seconds of the action; times in the future count as now) and `expect_started_at` (the `started_at` of the timer the client saw running, 0 for none). On a mismatch the reply is 409 with the current timer. A stop with a `client_id` sent again returns the first result. A start with `at` sent again is a no-op.
 
 | Method | Path | Notes |
 |--------|------|-------|
@@ -383,9 +421,9 @@ JSON in and out. Errors come back as `{"error": "..."}` with 400 (validation or 
 | GET/POST | `/api/entries` | `?from=&to=` (unix, start in [from, to)), `&project_id=&task_id=`; `project_id` may list several projects (`project_id=1,2` or repeated). Newest first; joined with task, project and category names. |
 | GET/PUT/DELETE | `/api/entries/{id}` | PUT body `{task_id, start, end, duration?, note}`; `duration` defaults to (end-start)/60 |
 | GET | `/api/timer` | `{running, task_id, started_at, task_name, project_*, note}` |
-| POST | `/api/timer/start` | `{task_id, note?}`. Stops and records a running timer first. 400 if the task is archived (directly or through its project/category). |
+| POST | `/api/timer/start` | `{task_id, note?, at?, expect_started_at?}`. Stops and records a running timer first (returned as `stopped`). 400 if the task is archived (directly or through its project/category). |
 | PATCH | `/api/timer` | `{note}`: change the running timer's note; 409 if no timer is running |
-| POST | `/api/timer/stop` | `{note?}` → `{entry}` (null if nothing was running). A non-empty `note` replaces the timer's note; otherwise the timer's note is used. |
+| POST | `/api/timer/stop` | `{note?, at?, expect_started_at?, client_id?}` → `{entry}` (null if nothing was running). A non-empty `note` replaces the timer's note; otherwise the timer's note is used. |
 | GET | `/api/search` | `?q=&include_archived=0&limit=50` (max 200): note search, see below |
 | POST | `/api/import` | raw CSV body or multipart field `file` → `{imported, skipped, categories_created, projects_created, tasks_created, errors[]}` |
 | GET | `/api/export` | same filters as entries, plus `tz`; returns a CSV download |
@@ -433,6 +471,7 @@ The web app reads optional parameters after the screen name in the URL hash:
 | `#projects?task=9` | Projects, with the task's category and project expanded and the task selected |
 | `#projects?project=4` / `#projects?category=2` | that project or category, expanded and selected |
 | `#entries?entry=123` | Time entries for that entry's day, with the entry selected (`e` edits it) |
+| `#entries?task=9&preset=all` | Time entries of one task (also works for `#analytics`; replaces the project filter) |
 | `#entries?preset=week&project=4,7` | Time entries with those filters (`project` takes one or more ids) (`preset` is one of `today`, `yesterday`, `week`, `lastweek`, `month`, `lastmonth`, `year`, `all`) |
 | `#entries?from=2026-09-01&to=2026-09-03` | a custom timespan (both ends inclusive); also works for `#analytics` |
 | `#entries?view=calendar` | the calendar (or `view=list`); combines with the other parameters |

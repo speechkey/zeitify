@@ -5,7 +5,7 @@ import { fmtHM } from '../../utils'
  * Shown while time entries are checked: count, total time, the customer they belong to, and
  * the document actions. Documents need all entries to belong to one customer's projects.
  */
-export default function SelectionBar({ entries, onTimesheet, onInvoice, onClear }) {
+export default function SelectionBar({ entries, onTimesheet, onTimesheetPdf, onInvoice, onClear }) {
   const total = entries.reduce((s, e) => s + e.duration, 0)
   const customers = [...new Set(entries.filter((e) => e.customer_id).map((e) => e.customer_name))]
   const withoutCustomer = [...new Set(entries.filter((e) => !e.customer_id).map((e) => e.project_name))]
@@ -26,6 +26,10 @@ export default function SelectionBar({ entries, onTimesheet, onInvoice, onClear 
       <button className="small" disabled={!!problem} onClick={onTimesheet} title={problem || 'Open a timesheet for the selected entries'}>
         <Table />
         Timesheet
+      </button>
+      <button className="small" disabled={!!problem} onClick={onTimesheetPdf} title={problem || 'Create a timesheet PDF (opens the print dialog: Save as PDF)'}>
+        <Printer />
+        Timesheet PDF
       </button>
       <button className="small primary" disabled={!!problem} onClick={onInvoice} title={problem || 'Create an invoice PDF'}>
         <Printer />

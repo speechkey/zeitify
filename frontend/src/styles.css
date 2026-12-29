@@ -104,7 +104,7 @@ button svg, .button svg, .tab svg, .caret svg, a svg { flex: none; }
 .play svg { width: 0.95em; height: 0.95em; }
 button:disabled { opacity: 0.6; cursor: default; }
 
-input, select, textarea {
+input, textarea {
   font: inherit;
   font-size: 0.92rem;
   padding: 7px 9px;
@@ -115,10 +115,29 @@ input, select, textarea {
   width: 100%;
   min-width: 0;
 }
-input:focus, select:focus, textarea:focus, button:focus-visible {
+input:focus, textarea:focus, button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+/* Select box searched by typing (components/Select.jsx). */
+.select { position: relative; display: block; min-width: 0; }
+.select > input { padding-right: 28px; text-overflow: ellipsis; cursor: pointer; }
+.select > input[aria-expanded='true'] { cursor: text; }
+.select > input:disabled { opacity: 0.6; cursor: default; }
+.select > svg { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
+.select-list {
+  position: absolute; left: 0; top: calc(100% + 4px); z-index: 20;
+  min-width: 100%; width: max-content; max-width: min(360px, 80vw); max-height: 260px; overflow-y: auto; padding: 4px;
+  display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18); color: var(--text); font-size: 0.88rem;
+}
+.select-list.above { top: auto; bottom: calc(100% + 4px); }
+.select-option { flex: none; padding: 6px 8px; border-radius: 5px; cursor: pointer; overflow-wrap: anywhere; }
+.select-option[aria-selected='true'] { background: var(--surface-2); }
+.select-option.current { font-weight: 600; }
+.select-empty { padding: 6px 8px; color: var(--muted); }
 
 /* ---------- layout ---------- */
 
@@ -224,6 +243,8 @@ button.toggled .count { background: var(--surface); }
 }
 input.dark-select { min-width: 0; }
 .multiselect { position: relative; }
+.filter-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; font-size: 0.82rem; background: var(--surface-2); border: 1px solid var(--control-border); border-radius: 999px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.filter-chip button.icon { padding: 2px; }
 .multiselect-button { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 170px; max-width: 260px; cursor: pointer; text-align: left; }
 .multiselect-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .multiselect-pop {
@@ -260,10 +281,11 @@ input.dark-select { min-width: 0; }
 .timepicker-pop h4 { margin: 0 0 6px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
 .timepicker-pop section + section { border-top: 1px solid var(--border); padding-top: 10px; }
 .timepicker-quick, .timepicker-absolute { display: flex; align-items: center; gap: 6px; font-size: 0.85rem; }
-.timepicker-quick input { width: 64px; }
-.timepicker-quick select { width: auto; flex: 1; }
+.timepicker-quick > input { width: 64px; }
+.timepicker-quick .select { flex: 1; }
 .timepicker-absolute input { flex: 1; min-width: 0; }
-.timepicker-quick input, .timepicker-quick select, .timepicker-absolute input { padding: 4px 8px; font-size: 0.85rem; }
+.timepicker-quick input, .timepicker-absolute input { padding: 4px 8px; font-size: 0.85rem; }
+.timepicker-quick .select > input { padding-right: 28px; }
 .timepicker-common { display: grid; grid-template-columns: repeat(2, 1fr); gap: 2px 12px; }
 .timepicker-recent { display: flex; flex-direction: column; align-items: flex-start; }
 .timepicker-pop button.link { border: none; background: none; padding: 3px 0; color: var(--accent); font-size: 0.86rem; text-align: left; justify-content: flex-start; }
@@ -632,6 +654,26 @@ a.customer-project { color: inherit; text-decoration: none; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
 button.danger-solid { background: var(--danger); border-color: var(--danger); color: #fff; }
 button.danger-solid:hover { filter: brightness(1.08); background: var(--danger); }
+
+/* ---------- offline mode: header badge and the dialog of waiting changes ---------- */
+
+.sync-badge { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.sync-badge.offline { color: var(--today); border-color: var(--today); background: transparent; }
+.sync-badge.syncing { color: var(--muted); }
+.sync-badge.conflict { color: var(--danger); border-color: var(--danger); background: transparent; font-weight: 600; }
+.sync-error { color: var(--danger); }
+.sync-list { margin: 8px 0 0; padding-left: 22px; display: flex; flex-direction: column; gap: 4px; font-size: 0.86rem; }
+.sync-list li > span:first-child { margin-right: 8px; }
+.sync-list li.has-conflict { color: var(--danger); font-weight: 600; }
+.sync-conflict { border: 1px solid var(--danger); border-radius: var(--radius); padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.sync-conflict p { margin: 0; }
+.sync-conflict-head { display: flex; align-items: center; gap: 8px; color: var(--danger); }
+.sync-conflict-head strong { color: var(--text); }
+.sync-diff { border-collapse: collapse; font-size: 0.84rem; width: 100%; }
+.sync-diff th, .sync-diff td { text-align: left; padding: 4px 8px; border-top: 1px solid var(--border); vertical-align: top; overflow-wrap: anywhere; }
+.sync-diff thead th { border-top: none; color: var(--muted); font-weight: 600; }
+.sync-diff tbody th { color: var(--muted); font-weight: normal; white-space: nowrap; }
+.sync-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 
 /* ---------- toast ---------- */
 

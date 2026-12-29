@@ -6,6 +6,8 @@ import Analytics from './screens/Analytics'
 import Customers from './screens/Customers'
 import Modal from './components/Modal'
 import CommandPalette from './components/CommandPalette'
+import SyncStatus from './components/SyncStatus'
+import { init as initOffline, onDataChanged } from './offline/sync'
 import { SHORTCUTS, useHotkeys } from './hotkeys'
 import { Clock, Folder, Group, KeyCommand, Search, Square, StatsReport } from './icons'
 import { PRESETS, dayKey, fmtClock, useNow } from './utils'
@@ -55,7 +57,7 @@ function ShortcutHelp({ onClose }) {
  *   #projects?task=9 | ?project=4 | ?category=2   expand and select that item
  *   #entries?entry=123                            select that entry (shows its day)
  *   #entries?view=calendar|list                   switch the entries view (combines with the others)
- *   #entries|#analytics?preset=week&from=YYYY-MM-DD&to=YYYY-MM-DD&project=4,7   set the filters
+ *   #entries|#analytics?preset=week&from=YYYY-MM-DD&to=YYYY-MM-DD&project=4,7&task=9   set the filters
  * After a link is applied the URL is reduced to "#<screen>", so reloading doesn't reopen it.
  */
 function parseHash() {
@@ -109,7 +111,7 @@ export default function App() {
   const [initialLink] = useState(parseHash)
   const [screen, setScreen] = useState(initialLink.screen || 'projects')
   const [focus, setFocus] = useState(null) // deep-link target for the current screen, e.g. { task: 9 }
-  const [filter, setFilter] = useState({ preset: 'month', from: '', to: '', projectIds: [] })
+  const [filter, setFilter] = useState({ preset: 'month', from: '', to: '', projectIds: [], taskId: null })
   const [timer, setTimer] = useState({ running: false })
   const [version, setVersion] = useState(0)
   const [toast, setToast] = useState(null)
@@ -123,9 +125,18 @@ export default function App() {
     setTimeout(() => setToast((t) => (t?.text === text ? null : t)), 6000)
   }, [])
 
+  // The timer is loaded on start, and again when data changed underneath (offline changes
+  // uploaded, another tab).
   useEffect(() => {
     api.timer.get().then(setTimer).catch(() => {})
-  }, [])
+  }, [version])
+
+  // Offline mode: local copy, outbox and uploads (offline/sync.js); screens reload when the
+  // data changes underneath them.
+  useEffect(() => {
+    initOffline()
+    return onDataChanged(refresh)
+  }, [refresh])
 
   const applyLink = useCallback(
     async ({ screen: target, params }) => {
@@ -149,7 +160,7 @@ export default function App() {
           // Show the entry's day so it is in the list, then open it.
           const entry = await api.entries.get(params.get('entry'))
           const day = dayKey(entry.start)
-          setFilter({ preset: 'custom', from: day, to: day, projectIds: [] })
+          setFilter({ preset: 'custom', from: day, to: day, projectIds: [], taskId: null })
           setFocus({ screen: target, entry: entry.id, view: params.get('view') })
         } catch (err) {
           notify(`Time entry ${params.get('entry')}: ${err.message}`, 'error')
@@ -165,6 +176,11 @@ export default function App() {
           next.preset = 'custom'
           next.from = isDate(params.get('from')) ? params.get('from') : ''
           next.to = isDate(params.get('to')) ? params.get('to') : ''
+        }
+        // task=9: only that task's entries (replaces the project filter unless one is given too)
+        if (params.has('task')) {
+          next.taskId = isId(params.get('task')) ? Number(params.get('task')) : null
+          next.projectIds = []
         }
         // project=4 or project=4,7: any of these projects
         if (params.has('project')) next.projectIds = params.get('project').split(',').filter(isId).map(Number)
@@ -278,6 +294,7 @@ export default function App() {
           ))}
         </nav>
         <span className="spacer" />
+        <SyncStatus />
         <button
           className="small ghost icon-only"
           title={`Search actions (${isMac() ? '⌘P' : 'Ctrl+P'})`}

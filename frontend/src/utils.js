@@ -136,6 +136,7 @@ export function filterParams(filter) {
     from: from ? toUnix(from) : null,
     to: to ? toUnix(to) : null,
     project_id: filter.projectIds.length ? filter.projectIds.join(',') : null,
+    task_id: filter.taskId ?? null,
   }
 }
 

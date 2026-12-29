@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import Select from './Select'
 import { Calendar, NavArrowDown, NavArrowLeft, NavArrowRight } from '../icons'
 import { PRESETS, addDays, parseLocal, resolveRange, toDateInput } from '../utils'
 import { UNITS, customFilter, rangeDates, rangeName, shiftFilter } from '../timeRange'
@@ -54,6 +55,7 @@ export default function TimePicker({ filter, setFilter }) {
     const onDown = (e) => rootRef.current && !rootRef.current.contains(e.target) && setOpen(false)
     const onKey = (e) => {
       if (e.key !== 'Escape') return
+      if (e.target.closest?.('.select [aria-expanded="true"]')) return // closes only its list
       e.stopImmediatePropagation()
       setOpen(false)
     }
@@ -116,11 +118,7 @@ export default function TimePicker({ filter, setFilter }) {
             >
               <span>Last</span>
               <input aria-label="Number" type="number" min="1" value={count} onChange={(e) => setCount(e.target.value)} autoFocus />
-              <select aria-label="Unit" value={unit} onChange={(e) => setUnit(e.target.value)}>
-                {UNITS.map(([id, plural]) => (
-                  <option key={id} value={id}>{plural}</option>
-                ))}
-              </select>
+              <Select label="Unit" value={unit} options={UNITS.map(([id, plural]) => ({ value: id, label: plural }))} onChange={setUnit} />
               <button type="submit" className="small primary">Apply</button>
             </form>
           </section>

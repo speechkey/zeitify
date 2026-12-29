@@ -1,13 +1,21 @@
 /*
  * Selection logic of the project filter. The value is an array of project ids; an empty array
- * means "All projects". `all` is the ids of the projects offered in the filter.
+ * means "All projects" and NONE that no project is checked. `all` is the ids of the projects offered in the filter.
  */
 
-/** The ids a value stands for: every offered project for "All projects". */
-export const effective = (value, all) => (value.length === 0 ? all : value.map(Number))
+/** No project checked: id 0 never exists, so the server, the offline copy and the export match nothing. */
+export const NONE = [0]
+export const isNone = (value) => value.length > 0 && value.every((id) => Number(id) === 0)
 
-// Selecting every offered project is "All projects" again.
+/** The ids a value stands for: every offered project for "All projects". */
+export const effective = (value, all) => (value.length === 0 ? all : value.map(Number).filter((id) => id !== 0))
+
+/** The "All projects" box: unchecks everything when all are checked, otherwise checks everything. */
+export const toggleAll = (value) => (value.length === 0 ? NONE : [])
+
+// Selecting every offered project is "All projects" again; unchecking the last one is NONE.
 function normalize(ids, all) {
+  if (ids.length === 0) return NONE
   const set = new Set(ids)
   return all.length > 0 && all.every((id) => set.has(id)) ? [] : [...set]
 }
@@ -51,6 +59,7 @@ export function groupByCustomer(projects, customers) {
 /** The button label: "All projects", a customer's name when exactly its projects are checked, … */
 export function filterLabel(value, projects, groups) {
   if (value.length === 0) return 'All projects'
+  if (isNone(value)) return 'No projects'
   const ids = new Set(value.map(Number))
   const group = groups.find((g) => g.key !== 'cu:none' && g.projects.length === ids.size && g.projects.every((p) => ids.has(p.id)))
   if (group) return `${group.name} (all projects)`

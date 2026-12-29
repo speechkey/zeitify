@@ -10,6 +10,8 @@ import InvoiceDialog from '../components/entries/InvoiceDialog'
 import SelectionBar from '../components/entries/SelectionBar'
 import { openDocument, saveInvoiceSettings } from '../components/entries/documents'
 import { step, useHotkeys, useScrollIntoView } from '../hotkeys'
+import { useSyncState } from '../components/SyncStatus'
+import { isNone } from '../projectFilter'
 import { dayKey, daysToShow, filterParams, fmtHM, fromUnix, toTimeInput } from '../utils'
 
 export const VIEWS = ['list', 'calendar']
@@ -47,6 +49,7 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
   const [checked, setChecked] = useState(() => new Set()) // entry ids marked for documents
   const [view, setViewState] = useState(loadView)
   const confirm = useConfirm()
+  const { online } = useSyncState()
 
   const setView = (next) => {
     setViewState(next)
@@ -139,22 +142,24 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
     return null
   }
 
-  const makeDocument = async (kind, invoice) => {
+  const makeDocument = async (kind, invoice, options) => {
     try {
       await openDocument(
         kind,
         checkedEntries.map((e) => e.id),
-        invoice
+        invoice,
+        options
       )
     } catch (err) {
       notify(err.message, 'error')
     }
   }
 
-  const timesheet = () => {
+  // `pdf` opens the print dialog right away (Save as PDF), like invoices.
+  const timesheet = (pdf = false) => {
     const problem = documentProblem()
     if (problem) return notify(problem, 'error')
-    makeDocument('timesheet')
+    makeDocument('timesheet', undefined, { pdf })
   }
 
   const invoice = () => {
@@ -172,10 +177,16 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
     makeDocument('invoice', details)
   }
 
-  // With exactly one project filtered, new entries default to it; `start` (unix seconds, from a
-  // double-click in the calendar) presets the date and time.
-  const newEntry = (start) =>
-    setModal({ defaults: { project_id: filter.projectIds.length === 1 ? filter.projectIds[0] : '', start } })
+  const noEntries = isNone(filter.projectIds) ? 'No projects are checked in the project filter.' : 'No time entries in this timespan.'
+
+  // With exactly one project (or a task) filtered, new entries default to it; `start` (unix
+  // seconds: a double-click in the calendar, or the end of the entry under the cursor for `c`)
+  // presets the date and time.
+  const newEntry = (start) => {
+    const taskEntry = filter.taskId && entries.find((e) => e.task_id === filter.taskId)
+    const project_id = taskEntry ? taskEntry.project_id : filter.projectIds.length === 1 ? filter.projectIds[0] || '' : ''
+    setModal({ defaults: { project_id, task_id: taskEntry ? taskEntry.task_id : '', start } })
+  }
 
   // Deletes the checked entries, or without any the one under the cursor (after asking).
   const remove = async () => {
@@ -269,7 +280,17 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
     e: { run: () => current && setModal({ item: current }), label: 'Edit time entry', detail: name, enabled: Boolean(current) },
     // Esc clears the document selection first, then the cursor.
     Escape: () => (checkedIds.size > 0 ? setChecked(new Set()) : setSelected(null)),
-    c: { run: () => newEntry(), label: 'New time entry' },
+    c: {
+      run: () => newEntry(current?.end),
+      label: current ? 'New time entry after this one' : 'New time entry',
+      detail: current && `${current.task_name}, from ${toTimeInput(fromUnix(current.end))}`,
+    },
+    p: {
+      run: () => current && (location.hash = `projects?task=${current.task_id}`),
+      label: 'Show the task in Projects',
+      detail: current?.task_name,
+      enabled: Boolean(current),
+    },
     d: { run: () => current && setModal({ copyOf: current }), label: 'Duplicate time entry', detail: name, enabled: Boolean(current) },
     // Delete (Backspace on Mac keyboards) and # delete the checked entries, or the one under the cursor.
     Delete: deleteBinding,
@@ -293,9 +314,10 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
       detail: current?.task_name ?? timer.task_name,
       enabled: Boolean(current) || timer.running,
     },
-    '@timesheet': { run: timesheet, label: 'Create timesheet', detail: documents, enabled: checkedEntries.length > 0 },
+    '@timesheet': { run: () => timesheet(), label: 'Create timesheet', detail: documents, enabled: checkedEntries.length > 0 },
+    '@timesheet-pdf': { run: () => timesheet(true), label: 'Create timesheet PDF', detail: documents, enabled: checkedEntries.length > 0 },
     '@invoice': { run: invoice, label: 'Create invoice', detail: documents, enabled: checkedEntries.length > 0 },
-    '@export': { run: () => window.location.assign(api.exportURL(filterParams(filter))), label: 'Export CSV', detail: 'the shown timespan' },
+    '@export': { run: () => window.location.assign(api.exportURL(filterParams(filter))), label: 'Export CSV', detail: 'the shown timespan', enabled: online },
   })
 
   const viewProps = {
@@ -324,9 +346,15 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
           </div>
         }
       >
-        <a className="button small icon-only" href={api.exportURL(filterParams(filter))} title="Export CSV" aria-label="Export CSV">
-          <Download />
-        </a>
+        {online ? (
+          <a className="button small icon-only" href={api.exportURL(filterParams(filter))} title="Export CSV" aria-label="Export CSV">
+            <Download />
+          </a>
+        ) : (
+          <button className="small icon-only" disabled title="Export CSV needs the server" aria-label="Export CSV">
+            <Download />
+          </button>
+        )}
         <button className="small primary icon-only" onClick={() => newEntry()} title="New time entry (c)" aria-label="New time entry">
           <Plus />
         </button>
@@ -340,18 +368,18 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
       </div>
 
       {checkedEntries.length > 0 && (
-        <SelectionBar entries={checkedEntries} onTimesheet={timesheet} onInvoice={invoice} onClear={() => setChecked(new Set())} />
+        <SelectionBar entries={checkedEntries} onTimesheet={() => timesheet()} onTimesheetPdf={() => timesheet(true)} onInvoice={invoice} onClear={() => setChecked(new Set())} />
       )}
 
       {view === 'list' ? (
         <>
-          {listDays.length === 0 && <div className="empty">No time entries in this timespan.</div>}
+          {listDays.length === 0 && <div className="empty">{noEntries}</div>}
           <EntryList days={listDays} {...viewProps} />
         </>
       ) : (
         <>
           {shownDays.length === 0 ? (
-            <div className="empty">No time entries in this timespan.</div>
+            <div className="empty">{noEntries}</div>
           ) : (
             <EntryCalendar days={shownDays} entries={entries} onReschedule={reschedule} onCreate={newEntry} {...viewProps} />
           )}

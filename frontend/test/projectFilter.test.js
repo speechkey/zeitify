@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { filterLabel, groupByCustomer, groupState, toggleGroup, toggleProject } from '../src/projectFilter'
+import { NONE, effective, filterLabel, groupByCustomer, groupState, toggleAll, toggleGroup, toggleProject } from '../src/projectFilter'
 
 const customers = [{ id: 1, name: 'Zeta' }, { id: 2, name: 'Acme' }]
 const projects = [
@@ -31,6 +31,22 @@ describe('project filter', () => {
     expect(toggleGroup([10, 12], [10, 11], all)).toEqual([10, 12, 11]) // some → all
     expect(toggleGroup([10, 11, 12], [10, 11], all)).toEqual([12])
     expect(toggleGroup([], [10, 11], all)).toEqual([12, 13]) // from "All projects": all but Acme
+  })
+
+  it('"All projects" unchecks everything, then checks everything', () => {
+    expect(toggleAll([])).toEqual(NONE)
+    expect(toggleAll(NONE)).toEqual([])
+    expect(toggleAll([10])).toEqual([])
+    expect(effective(NONE, all)).toEqual([])
+    expect(groupState(NONE, [10, 11], all)).toBe('none')
+    expect(filterLabel(NONE, projects, groups)).toBe('No projects')
+    expect(toggleProject(NONE, 10, all)).toEqual([10])
+    expect(toggleGroup(NONE, [10, 11], all)).toEqual([10, 11])
+  })
+
+  it('unchecking the last project leaves none checked, not all', () => {
+    expect(toggleProject([10], 10, all)).toEqual(NONE)
+    expect(toggleGroup([10, 11], [10, 11], all)).toEqual(NONE)
   })
 
   it('reports the state of a customer and names the selection', () => {

@@ -55,13 +55,28 @@ type Category struct {
 	Name         string `json:"name"`
 	Archived     bool   `json:"archived"`
 	ProjectCount int64  `json:"project_count"` // non-archived projects
+	// Offline sync (sync.go): the row's version, sent back with updates; a create's client id.
+	Version  int64   `json:"version"`
+	ClientID *string `json:"client_id,omitempty"`
+}
+
+const categorySelect = `
+	SELECT c.id, c.name, c.archived,
+	       (SELECT COUNT(*) FROM projects p WHERE p.category_id = c.id AND p.archived = 0), c.version
+	FROM categories c`
+
+func scanCategory(s interface{ Scan(...any) error }) (Category, error) {
+	var c Category
+	err := s.Scan(&c.ID, &c.Name, &c.Archived, &c.ProjectCount, &c.Version)
+	return c, err
+}
+
+func (a *App) getCategory(id int64) (any, error) {
+	return scanCategory(a.db.QueryRow(categorySelect+` WHERE c.id = ?`, id))
 }
 
 func (a *App) listCategories(w http.ResponseWriter, r *http.Request) {
-	rows, err := a.db.Query(`
-		SELECT c.id, c.name, c.archived,
-		       (SELECT COUNT(*) FROM projects p WHERE p.category_id = c.id AND p.archived = 0)
-		FROM categories c ORDER BY c.name COLLATE NOCASE`)
+	rows, err := a.db.Query(categorySelect + ` ORDER BY c.name COLLATE NOCASE`)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -69,8 +84,8 @@ func (a *App) listCategories(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	out := []Category{}
 	for rows.Next() {
-		var c Category
-		if err := rows.Scan(&c.ID, &c.Name, &c.Archived, &c.ProjectCount); err != nil {
+		c, err := scanCategory(rows)
+		if err != nil {
 			writeErr(w, err)
 			return
 		}
@@ -92,6 +107,7 @@ func decodeCategory(r *http.Request) (Category, error) {
 	if c.Name == "" {
 		return c, badRequest("name is required")
 	}
+	c.ClientID = normClientID(c.ClientID)
 	return c, nil
 }
 
@@ -101,13 +117,24 @@ func (a *App) createCategory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	res, err := a.db.Exec(`INSERT INTO categories (name, archived) VALUES (?, ?)`, c.Name, c.Archived)
+	if answerReplayedCreate(w, a.db, "categories", c.ClientID, a.getCategory) {
+		return
+	}
+	res, err := a.db.Exec(`INSERT INTO categories (name, archived, client_id) VALUES (?, ?, ?)`, c.Name, c.Archived, c.ClientID)
+	if isUniqueClientID(err) && answerReplayedCreate(w, a.db, "categories", c.ClientID, a.getCategory) {
+		return
+	}
 	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	c.ID, _ = res.LastInsertId()
-	writeJSON(w, http.StatusCreated, c)
+	id, _ := res.LastInsertId()
+	out, err := a.getCategory(id)
+	if err != nil {
+		writeErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, out)
 }
 
 func (a *App) updateCategory(w http.ResponseWriter, r *http.Request) {
@@ -121,12 +148,17 @@ func (a *App) updateCategory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	c.ID = id
-	if err := checkAffected(a.db.Exec(`UPDATE categories SET name = ?, archived = ? WHERE id = ?`, c.Name, c.Archived, id)); err != nil {
+	res, err := a.db.Exec(`UPDATE categories SET name = ?, archived = ? WHERE id = ?`+versionCond, c.Name, c.Archived, id, c.Version, c.Version)
+	if err := checkVersioned(a.db, "categories", id, res, err); err != nil {
+		writeChangeErr(w, err, func() (any, error) { return a.getCategory(id) })
+		return
+	}
+	out, err := a.getCategory(id)
+	if err != nil {
 		writeErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, c)
+	writeJSON(w, http.StatusOK, out)
 }
 
 func (a *App) deleteCategory(w http.ResponseWriter, r *http.Request) {
@@ -135,8 +167,14 @@ func (a *App) deleteCategory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := checkAffected(a.db.Exec(`DELETE FROM categories WHERE id = ?`, id)); err != nil {
+	version, err := queryVersion(r)
+	if err != nil {
 		writeErr(w, err)
+		return
+	}
+	res, err := a.db.Exec(`DELETE FROM categories WHERE id = ?`+versionCond, id, version, version)
+	if err := checkVersioned(a.db, "categories", id, res, err); err != nil {
+		writeChangeErr(w, err, func() (any, error) { return a.getCategory(id) })
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -163,6 +201,10 @@ type Project struct {
 	LastWorked          *int64 `json:"last_worked"`          // unix seconds of the latest entry end
 	TotalMinutes        int64  `json:"total_minutes"`
 
+	// Offline sync (sync.go): the row's version, sent back with updates; a create's client id.
+	Version  int64   `json:"version"`
+	ClientID *string `json:"client_id,omitempty"`
+
 	// The integration bound to this project in zeitify.yaml, if any.
 	Integration *ProjectIntegration `json:"integration"`
 }
@@ -186,14 +228,15 @@ const projectSelect = `
 	       p.planned_minutes, p.tracking_mode, p.copy_tasks_from, p.customer_id, p.archived,
 	       p.archived OR COALESCE((SELECT c.archived FROM categories c WHERE c.id = p.category_id), 0),
 	       (SELECT MAX(e.end_at) FROM time_entries e JOIN tasks t ON t.id = e.task_id WHERE t.project_id = p.id),
-	       (SELECT COALESCE(SUM(e.duration), 0) FROM time_entries e JOIN tasks t ON t.id = e.task_id WHERE t.project_id = p.id)
+	       (SELECT COALESCE(SUM(e.duration), 0) FROM time_entries e JOIN tasks t ON t.id = e.task_id WHERE t.project_id = p.id),
+	       p.version
 	FROM projects p`
 
 func scanProject(s interface{ Scan(...any) error }) (Project, error) {
 	var p Project
 	err := s.Scan(&p.ID, &p.Name, &p.CategoryID, &p.Color, &p.DueDate, &p.HourlyRate, &p.PlannedBudget,
 		&p.PlannedMinutes, &p.TrackingMode, &p.CopyTasksFrom, &p.CustomerID, &p.Archived, &p.EffectivelyArchived,
-		&p.LastWorked, &p.TotalMinutes)
+		&p.LastWorked, &p.TotalMinutes, &p.Version)
 	return p, err
 }
 
@@ -245,6 +288,7 @@ func decodeProject(r *http.Request) (Project, error) {
 	if p.TrackingMode != nil && *p.TrackingMode != "slot" && *p.TrackingMode != "cluster" {
 		return p, badRequest("tracking_mode must be 'slot' or 'cluster'")
 	}
+	p.ClientID = normClientID(p.ClientID)
 	for _, err := range []error{
 		nonNegative("hourly_rate", p.HourlyRate),
 		nonNegative("planned_budget", p.PlannedBudget),
@@ -263,6 +307,9 @@ func (a *App) createProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
+	if answerReplayedCreate(w, a.db, "projects", p.ClientID, func(id int64) (any, error) { return a.getProject(id) }) {
+		return
+	}
 	tx, err := a.db.Begin()
 	if err != nil {
 		writeErr(w, err)
@@ -275,10 +322,10 @@ func (a *App) createProject(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := tx.Exec(`
 		INSERT INTO projects (name, category_id, color, due_date, hourly_rate, planned_budget,
-		                      planned_minutes, tracking_mode, copy_tasks_from, customer_id, archived)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                      planned_minutes, tracking_mode, copy_tasks_from, customer_id, archived, client_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		p.Name, p.CategoryID, p.Color, p.DueDate, p.HourlyRate, p.PlannedBudget,
-		p.PlannedMinutes, p.TrackingMode, p.CopyTasksFrom, p.CustomerID, p.Archived)
+		p.PlannedMinutes, p.TrackingMode, p.CopyTasksFrom, p.CustomerID, p.Archived, p.ClientID)
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -327,13 +374,14 @@ func (a *App) updateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// copy_tasks_from only takes effect on creation; it is stored for reference.
-	if err := checkAffected(a.db.Exec(`
+	res, err := a.db.Exec(`
 		UPDATE projects SET name = ?, category_id = ?, color = ?, due_date = ?, hourly_rate = ?,
 		       planned_budget = ?, planned_minutes = ?, tracking_mode = ?, copy_tasks_from = ?, customer_id = ?, archived = ?
-		WHERE id = ?`,
+		WHERE id = ?`+versionCond,
 		p.Name, p.CategoryID, p.Color, p.DueDate, p.HourlyRate, p.PlannedBudget,
-		p.PlannedMinutes, p.TrackingMode, p.CopyTasksFrom, p.CustomerID, p.Archived, id)); err != nil {
-		writeErr(w, err)
+		p.PlannedMinutes, p.TrackingMode, p.CopyTasksFrom, p.CustomerID, p.Archived, id, p.Version, p.Version)
+	if err := checkVersioned(a.db, "projects", id, res, err); err != nil {
+		writeChangeErr(w, err, func() (any, error) { return a.getProject(id) })
 		return
 	}
 	out, err := a.getProject(id)
@@ -350,8 +398,14 @@ func (a *App) deleteProject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := checkAffected(a.db.Exec(`DELETE FROM projects WHERE id = ?`, id)); err != nil {
+	version, err := queryVersion(r)
+	if err != nil {
 		writeErr(w, err)
+		return
+	}
+	res, err := a.db.Exec(`DELETE FROM projects WHERE id = ?`+versionCond, id, version, version)
+	if err := checkVersioned(a.db, "projects", id, res, err); err != nil {
+		writeChangeErr(w, err, func() (any, error) { return a.getProject(id) })
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -382,6 +436,10 @@ type Task struct {
 	ReferenceURL        string            `json:"reference_url"`      // link to the item, if the integration has one
 	SyncError           string            `json:"sync_error,omitempty"`
 
+	// Offline sync (sync.go): the row's version, sent back with updates; a create's client id.
+	Version  int64   `json:"version"`
+	ClientID *string `json:"client_id,omitempty"`
+
 	projectName string
 }
 
@@ -391,7 +449,7 @@ const taskSelect = `
 	       t.archived OR p.archived OR COALESCE(c.archived, 0),
 	       (SELECT MAX(e.end_at) FROM time_entries e WHERE e.task_id = t.id),
 	       (SELECT COALESCE(SUM(e.duration), 0) FROM time_entries e WHERE e.task_id = t.id),
-	       t.reference, t.metadata, t.metadata_synced_at, p.name
+	       t.reference, t.metadata, t.metadata_synced_at, p.name, t.version
 	FROM tasks t
 	JOIN projects p ON p.id = t.project_id
 	LEFT JOIN categories c ON c.id = p.category_id`
@@ -401,7 +459,7 @@ func scanTask(s interface{ Scan(...any) error }) (Task, error) {
 	var metadata string
 	err := s.Scan(&t.ID, &t.ProjectID, &t.Name, &t.DueDate, &t.HourlyRate, &t.PlannedMinutes,
 		&t.RoundingMinutes, &t.RoundingMethod, &t.Billable, &t.Archived, &t.EffectivelyArchived,
-		&t.LastWorked, &t.TotalMinutes, &t.Reference, &metadata, &t.MetadataSyncedAt, &t.projectName)
+		&t.LastWorked, &t.TotalMinutes, &t.Reference, &metadata, &t.MetadataSyncedAt, &t.projectName, &t.Version)
 	if err != nil {
 		return t, err
 	}
@@ -476,6 +534,7 @@ func decodeTask(r *http.Request) (Task, error) {
 	t.DueDate = emptyToNil(t.DueDate)
 	t.RoundingMethod = emptyToNil(t.RoundingMethod)
 	t.Reference = strings.TrimSpace(t.Reference)
+	t.ClientID = normClientID(t.ClientID)
 	if err := validDate(t.DueDate); err != nil {
 		return t, err
 	}
@@ -507,12 +566,19 @@ func (a *App) createTask(w http.ResponseWriter, r *http.Request) {
 	if t.Reference == "" {
 		t.Reference = a.inferReference(t.ProjectID, t.Name) // "MYC-111: Attachments" → MYC-111
 	}
+	getTask := func(id int64) (any, error) { return a.getTask(id) }
+	if answerReplayedCreate(w, a.db, "tasks", t.ClientID, getTask) {
+		return
+	}
 	res, err := a.db.Exec(`
 		INSERT INTO tasks (project_id, name, due_date, hourly_rate, planned_minutes,
-		                   rounding_minutes, rounding_method, billable, archived, reference)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                   rounding_minutes, rounding_method, billable, archived, reference, client_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.ProjectID, t.Name, t.DueDate, t.HourlyRate, t.PlannedMinutes,
-		t.RoundingMinutes, t.RoundingMethod, t.Billable, t.Archived, t.Reference)
+		t.RoundingMinutes, t.RoundingMethod, t.Billable, t.Archived, t.Reference, t.ClientID)
+	if isUniqueClientID(err) && answerReplayedCreate(w, a.db, "tasks", t.ClientID, getTask) {
+		return
+	}
 	if err != nil {
 		writeErr(w, err)
 		return
@@ -557,13 +623,14 @@ func (a *App) updateTask(w http.ResponseWriter, r *http.Request) {
 	if t.Reference == "" && (old.Reference == "" || t.Name != old.Name) {
 		t.Reference = a.inferReference(t.ProjectID, t.Name)
 	}
-	if err := checkAffected(a.db.Exec(`
+	res, err := a.db.Exec(`
 		UPDATE tasks SET project_id = ?, name = ?, due_date = ?, hourly_rate = ?, planned_minutes = ?,
 		       rounding_minutes = ?, rounding_method = ?, billable = ?, archived = ?, reference = ?
-		WHERE id = ?`,
+		WHERE id = ?`+versionCond,
 		t.ProjectID, t.Name, t.DueDate, t.HourlyRate, t.PlannedMinutes,
-		t.RoundingMinutes, t.RoundingMethod, t.Billable, t.Archived, t.Reference, id)); err != nil {
-		writeErr(w, err)
+		t.RoundingMinutes, t.RoundingMethod, t.Billable, t.Archived, t.Reference, id, t.Version, t.Version)
+	if err := checkVersioned(a.db, "tasks", id, res, err); err != nil {
+		writeChangeErr(w, err, func() (any, error) { return a.getTask(id) })
 		return
 	}
 	// A changed or removed reference drops the old item's metadata; a new reference (or one never
@@ -594,8 +661,14 @@ func (a *App) deleteTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, err)
 		return
 	}
-	if err := checkAffected(a.db.Exec(`DELETE FROM tasks WHERE id = ?`, id)); err != nil {
+	version, err := queryVersion(r)
+	if err != nil {
 		writeErr(w, err)
+		return
+	}
+	res, err := a.db.Exec(`DELETE FROM tasks WHERE id = ?`+versionCond, id, version, version)
+	if err := checkVersioned(a.db, "tasks", id, res, err); err != nil {
+		writeChangeErr(w, err, func() (any, error) { return a.getTask(id) })
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)

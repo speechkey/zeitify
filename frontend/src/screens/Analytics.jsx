@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { api } from '../api'
 import Filters from '../components/Filters'
+import { isNone } from '../projectFilter'
 import { dayKey, daysToShow, filterParams, fmtHM, fromUnix, parseLocal, toDateInput, toTimeInput } from '../utils'
 
 const MAX_DAYS = 366
@@ -78,6 +79,7 @@ export default function Analytics({ filter, setFilter, version, notify }) {
 
   // Days shown on the timeline: the filter's span, or the span of the data for open-ended filters.
   const days = useMemo(() => daysToShow(filter, stats.byDay.keys(), MAX_DAYS), [filter, stats.byDay])
+  const noEntries = isNone(filter.projectIds) ? 'No projects are checked in the project filter.' : 'No time entries in this timespan.'
 
   const maxMinutes = Math.max(60, ...days.map((k) => stats.byDay.get(k)?.minutes || 0))
   const tickStep = maxMinutes <= 6 * 60 ? 120 : maxMinutes <= 12 * 60 ? 240 : 480
@@ -120,7 +122,7 @@ export default function Analytics({ filter, setFilter, version, notify }) {
         </div>
 
         <ul className="stat-list">
-          {stats.projects.length === 0 && <li className="muted">No time entries in this timespan.</li>}
+          {stats.projects.length === 0 && <li className="muted">{noEntries}</li>}
           {stats.projects.map((p) => (
             <li key={p.id}>
               <div className="stat-label">
@@ -143,7 +145,7 @@ export default function Analytics({ filter, setFilter, version, notify }) {
           <span className="section-total">{fmtHM(stats.worked)}</span>
         </div>
         {days.length === 0 ? (
-          <div className="empty">No time entries in this timespan.</div>
+          <div className="empty">{noEntries}</div>
         ) : (
           <div className="timeline-wrap">
             <div className="timeline" style={{ minWidth: 44 + days.length * 30 }}>
