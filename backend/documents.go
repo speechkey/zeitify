@@ -234,6 +234,30 @@ func round2(v float64) float64         { return math.Round(v*100) / 100 }
 // "hours × rate = amount" always checks out on paper.
 func hours(minutes int64) float64 { return round2(float64(minutes) / 60) }
 
+// splitHours rounds parts of a total to two decimals so that they add up to hours(total). Rounding
+// each part alone can miss it by a few hundredths; here the parts with the largest remainders are
+// rounded up (the first ones on a tie) and the others down.
+func splitHours(parts []int64) []float64 {
+	var total, sum int64
+	cents := make([]int64, len(parts))
+	order := make([]int, len(parts))
+	for i, m := range parts {
+		cents[i], order[i] = m*100/60, i
+		total += m
+		sum += cents[i]
+	}
+	sort.SliceStable(order, func(a, b int) bool { return parts[order[a]]*100%60 > parts[order[b]]*100%60 })
+	missing := int64(math.Round(hours(total)*100)) - sum
+	out := make([]float64, len(parts))
+	for n, i := range order {
+		if int64(n) < missing {
+			cents[i]++
+		}
+		out[i] = float64(cents[i]) / 100
+	}
+	return out
+}
+
 // deNumber turns "11601.70" into the German "11.601,70" (thousands ".", decimals ",").
 func deNumber(s string) string {
 	if s == "" {
@@ -437,20 +461,30 @@ func documentData(c Customer, entries []docEntry, req documentRequest, now time.
 	}
 
 	// Time per customer account, by name; entries without one come last as account "".
-	var accounts []map[string]any
-	for name, minutes := range accountMin {
-		accounts = append(accounts, withDE(map[string]any{
-			"account": name, "duration": fmtDuration(minutes), "hours": fmtHours(minutes),
-			"amount": fmtMoney(round2(accountAmt[name])),
-		}, "hours", "amount"))
+	// Their hours add up to the total hours shown.
+	var accountNames []string
+	for name := range accountMin {
+		accountNames = append(accountNames, name)
 	}
-	sort.Slice(accounts, func(i, j int) bool {
-		a, b := accounts[i]["account"].(string), accounts[j]["account"].(string)
+	sort.Slice(accountNames, func(i, j int) bool {
+		a, b := accountNames[i], accountNames[j]
 		if (a == "") != (b == "") {
 			return b == ""
 		}
 		return a < b
 	})
+	minutes := make([]int64, len(accountNames))
+	for i, name := range accountNames {
+		minutes[i] = accountMin[name]
+	}
+	accountHours := splitHours(minutes)
+	var accounts []map[string]any
+	for i, name := range accountNames {
+		accounts = append(accounts, withDE(map[string]any{
+			"account": name, "duration": fmtDuration(minutes[i]), "hours": fmtMoney(accountHours[i]),
+			"amount": fmtMoney(round2(accountAmt[name])),
+		}, "hours", "amount"))
+	}
 	_, withoutAccount := accountMin[""]
 	hasAccounts := len(accounts) > 1 || !withoutAccount
 

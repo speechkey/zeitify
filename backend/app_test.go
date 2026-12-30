@@ -832,6 +832,34 @@ func TestTimesheetAccounts(t *testing.T) {
 	}
 }
 
+// The hours per account add up to the total shown, although each one is rounded.
+func TestSplitHours(t *testing.T) {
+	for _, tc := range []struct {
+		minutes []int64
+		want    string
+	}{
+		{[]int64{5218, 2841, 549, 1366}, "[86.97 47.35 9.15 22.76]"}, // 166.23; rounded alone: 166.24
+		{[]int64{20, 20, 20}, "[0.34 0.33 0.33]"},                    // 1.00; rounded alone: 0.99
+		{[]int64{150, 30}, "[2.5 0.5]"},
+		{[]int64{50}, "[0.83]"},
+		{nil, "[]"},
+	} {
+		got := splitHours(tc.minutes)
+		if s := fmt.Sprint(got); s != tc.want {
+			t.Errorf("splitHours(%v) = %s, want %s", tc.minutes, s, tc.want)
+		}
+		var total int64
+		sum := 0.0
+		for i, m := range tc.minutes {
+			total += m
+			sum += got[i]
+		}
+		if round2(sum) != hours(total) {
+			t.Errorf("splitHours(%v) adds up to %v, want %v", tc.minutes, round2(sum), hours(total))
+		}
+	}
+}
+
 func TestStorageHint(t *testing.T) {
 	err := withStorageHint(errors.New("migrate: disk I/O error (4874)"), "/data/zeitify.db")
 	if !strings.Contains(err.Error(), "free space") || !strings.Contains(err.Error(), "/data/zeitify.db") {
