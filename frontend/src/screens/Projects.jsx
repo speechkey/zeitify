@@ -29,9 +29,6 @@ function toggle(set, key) {
   return next
 }
 
-/** Link to a task's time entries, over all time (the task filter is removable on Time entries). */
-const entriesOf = (task) => `#entries?task=${task.id}&preset=all`
-
 export default function Projects({ version, refresh, timer, onStart, onStop, notify, focus, onFocusDone }) {
   const [categories, setCategories] = useState([])
   const [projects, setProjects] = useState([])
@@ -185,10 +182,14 @@ export default function Projects({ version, refresh, timer, onStart, onStop, not
     '@new-project': { run: newProject, label: 'New project' },
     a: archive,
     y: archive,
-    // Same as clicking the task.
-    t: {
-      run: () => current?.kind === 'task' && (location.hash = entriesOf(current.item)),
-      label: 'Show time entries of the task',
+    // The task's time entries, over all time (f or the chip's × there removes the task again).
+    f: {
+      run: () => {
+        if (current?.kind !== 'task') return
+        history.replaceState(null, '', `#projects?task=${current.item.id}`) // Back returns to this task
+        location.hash = `entries?preset=all&task=${current.item.id}`
+      },
+      label: 'Filter time entries by the task',
       detail: name,
       enabled: current?.kind === 'task',
     },
@@ -360,23 +361,22 @@ export default function Projects({ version, refresh, timer, onStart, onStop, not
                                   key={t.id}
                                   data-hk={`t:${t.id}`}
                                   className={`${running ? 'running' : ''} ${t.effectively_archived ? 'archived' : ''} ${selected === `t:${t.id}` ? 'selected' : ''}`}
-                                  onClick={(e) => {
-                                    if (!e.target.closest('a, button')) location.hash = entriesOf(t)
-                                  }}
+                                  onClick={() => setSelected(`t:${t.id}`)}
                                 >
                                   <button
                                     className={`play ${running ? 'stop' : ''}`}
                                     disabled={!running && t.effectively_archived}
                                     title={running ? 'Stop timer' : t.effectively_archived ? 'Archived: unarchive to track time' : 'Start timer'}
-                                    onClick={() => {
-                                      setSelected(`t:${t.id}`)
-                                      toggleTimer(t)
-                                    }}
+                                    onClick={() => toggleTimer(t)}
                                   >
                                     {running ? <Square fill="currentColor" /> : <PlaySolid />}
                                   </button>
-                                  <span className="task-name">
-                                    <a href={entriesOf(t)} title="Show time entries">{t.name}</a>
+                                  <span
+                                    className="task-name"
+                                    title="Double-click or press e to edit, f to show its time entries"
+                                    onDoubleClick={() => setModal({ kind: 'task', item: t })}
+                                  >
+                                    {t.name}
                                     {t.reference && <TaskBadge plugin={pluginFor(p.integration?.type)} task={t} />}
                                     {t.billable && <span className="badge">billable</span>}
                                     {t.archived && <span className="badge">archived</span>}
@@ -388,10 +388,7 @@ export default function Projects({ version, refresh, timer, onStart, onStop, not
                                     className="small ghost icon-only"
                                     title="Edit task"
                                     aria-label="Edit"
-                                    onClick={() => {
-                                      setSelected(`t:${t.id}`)
-                                      setModal({ kind: 'task', item: t })
-                                    }}
+                                    onClick={() => setModal({ kind: 'task', item: t })}
                                   >
                                     <EditPencil />
                                   </button>

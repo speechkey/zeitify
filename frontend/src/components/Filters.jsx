@@ -26,11 +26,13 @@ export default function Filters({ filter, setFilter, version, entries, center, c
   const set = (patch) => setFilter({ ...filter, ...patch })
   const prev = shiftFilter(filter, -1)
   const next = shiftFilter(filter, 1)
+  const taskName = filter.taskId ? (tasks.find((t) => t.id === filter.taskId)?.name ?? `#${filter.taskId}`) : null
 
   useHotkeys(
     {
       h: { run: () => prev && setFilter(prev), label: 'Previous timespan', detail: prev && rangeName(prev), enabled: Boolean(prev) },
       l: { run: () => next && setFilter(next), label: 'Next timespan', detail: next && rangeName(next), enabled: Boolean(next) },
+      f: { run: () => filter.taskId && set({ taskId: null }), label: 'Remove the task filter', detail: taskName, enabled: Boolean(filter.taskId) },
     },
     1
   )
@@ -48,8 +50,8 @@ export default function Filters({ filter, setFilter, version, entries, center, c
           />
           {filter.taskId && (
             <span className="filter-chip">
-              Task: {tasks.find((t) => t.id === filter.taskId)?.name ?? `#${filter.taskId}`}
-              <button type="button" className="icon" title="Show all tasks" aria-label="Remove the task filter" onClick={() => set({ taskId: null })}>
+              <span className="filter-chip-name" title={taskName}>Task: {taskName}</span>
+              <button type="button" className="icon" title="Remove the task filter (f)" aria-label="Remove the task filter" onClick={() => set({ taskId: null })}>
                 <Xmark />
               </button>
             </span>

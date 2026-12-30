@@ -220,10 +220,8 @@ button.toggled .count { background: var(--surface); }
 .tasks { list-style: none; margin: 0 0 6px; padding: 0 16px 0 64px; }
 .tasks li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); }
 .tasks li.running .task-name { font-weight: 600; }
-.tasks li:not(.add-task) { cursor: pointer; }
-.task-name a { color: inherit; text-decoration: none; }
-.task-name { overflow: hidden; text-overflow: ellipsis; }
-.tasks li:hover .task-name a { text-decoration: underline; }
+.task-name { cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
+.task-name:hover { text-decoration: underline; }
 .play { width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 50%; font-size: 0.7rem; color: var(--running); }
 .play.stop { color: var(--danger); border-color: var(--danger); }
 .add-task { border-top: none !important; }
@@ -245,8 +243,9 @@ button.toggled .count { background: var(--surface); }
 }
 input.dark-select { min-width: 0; }
 .multiselect { position: relative; }
-.filter-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; font-size: 0.82rem; background: var(--surface-2); border: 1px solid var(--control-border); border-radius: 999px; max-width: 260px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.filter-chip button.icon { padding: 2px; }
+.filter-chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 4px 2px 10px; font-size: 0.82rem; background: var(--surface-2); border: 1px solid var(--control-border); border-radius: 999px; max-width: 260px; }
+.filter-chip-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.filter-chip button.icon { flex: none; padding: 2px; }
 .multiselect-button { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 170px; max-width: 260px; cursor: pointer; text-align: left; }
 .multiselect-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .multiselect-pop {

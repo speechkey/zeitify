@@ -49,7 +49,14 @@ export default function Analytics({ filter, setFilter, version, notify }) {
   const [entries, setEntries] = useState([])
 
   useEffect(() => {
-    api.entries.list(filterParams(filter)).then(setEntries).catch((err) => notify(err.message, 'error'))
+    let stale = false // an answer for an older filter (fast back/forward) is dropped
+    api.entries
+      .list(filterParams(filter))
+      .then((list) => !stale && setEntries(list))
+      .catch((err) => !stale && notify(err.message, 'error'))
+    return () => {
+      stale = true
+    }
   }, [filter, version, notify])
 
   const stats = useMemo(() => {

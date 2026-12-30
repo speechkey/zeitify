@@ -59,11 +59,11 @@ A self-hosted time tracking app. You organize work as categories, then projects,
   | `←` / `→` | Previous / next screen (Customers → Projects → Time entries → Analytics, wrapping around) |
   | `j` / `k`, `↓` / `↑` | Next / previous item in the list. When Customers, Projects or Time entries load, the cursor starts on the first item |
   | `o` / `Enter` | Expand or collapse the selected customer, category or project |
-  | `e` | Edit the selected item: customer, category, project, task or entry (or its pencil button; double-click a time entry) |
+  | `e` | Edit the selected item: customer, category, project, task or entry (or double-click it; tasks, projects and categories also have a pencil button) |
   | `c` | Customers: new customer. Projects: new task in the project under the cursor (or the project of the task under it); on a category or with no cursor, new project. Time entries: new time entry on the day of the entry under the cursor, starting where it ends (one hour long; with a task filter, that task is preset) |
   | `d` | Duplicate the selected time entry: opens a new-entry dialog prefilled with its task, date, times, duration and note |
   | `p` | Time entries: open Projects with the entry's task selected |
-  | `t` | Projects: open Time entries filtered to the task under the cursor, over all time; clicking a task does the same (remove the filter with the × on the "Task: …" chip) |
+  | `f` | Projects: open Time entries filtered to the task under the cursor, over all time. Time entries and Analytics: remove the task filter again (or use the × on the "Task: …" chip) |
   | `s` | Start or stop the timer on the selected task or entry; with nothing selected, stop the running timer |
   | `a` / `y` | Archive or unarchive the selected category, project or task |
   | `Delete` / `Backspace` / `#` | Delete the checked time entries, or the one under the cursor (asks first) |
@@ -77,7 +77,7 @@ A self-hosted time tracking app. You organize work as categories, then projects,
   | `Esc` | Clear the selection / close a dialog |
   | `Ctrl+Enter` / `⌘+Enter` | Save the open dialog |
 
-  Selecting an item (click, or `j`/`k`/arrows) never opens its edit dialog; only `e`, the pencil button or a double-click on a time entry does. Clicking a task opens its time entries. Shortcuts are ignored while typing in a form field or while a dialog is open; only `⌘P` / `Ctrl+P` also works while typing.
+  Selecting an item (click, or `j`/`k`/arrows) never opens its edit dialog; only `e`, a double-click or the pencil button does. Shortcuts are ignored while typing in a form field or while a dialog is open; only `⌘P` / `Ctrl+P` also works while typing.
 
   The command palette only lists actions that apply right now (e.g. *Edit time entry* only with an entry under the cursor), names what they act on, and shows their shortcuts. It also has actions without a key: *Import CSV*, *Export CSV*, *New project*, and *Create timesheet* / *Create invoice* when entries are selected.
 
@@ -472,14 +472,16 @@ The web app reads optional parameters after the screen name in the URL hash:
 | `#projects?task=9` | Projects, with the task's category and project expanded and the task selected |
 | `#projects?project=4` / `#projects?category=2` | that project or category, expanded and selected |
 | `#entries?entry=123` | Time entries for that entry's day, with the entry selected (`e` edits it) |
-| `#entries?task=9&preset=all` | Time entries of one task (also works for `#analytics`; replaces the project filter) |
+| `#entries?task=9&preset=all` | Time entries of one task (also works for `#analytics`; remove it with `f` or the chip's ×) |
 | `#entries?preset=week&project=4,7` | Time entries with those filters (`project` takes one or more ids) (`preset` is one of `today`, `yesterday`, `week`, `lastweek`, `month`, `lastmonth`, `year`, `all`) |
 | `#entries?from=2026-09-01&to=2026-09-03` | a custom timespan (both ends inclusive); also works for `#analytics` |
+| `#entries?preset=last&count=7&unit=day` | the last 7 days (`unit`: `day`, `week`, `month`, `year`) |
 | `#entries?view=calendar` | the calendar (or `view=list`); combines with the other parameters |
 
 - Links to archived items turn on "Show archived" for that visit.
 - Unknown items show an error message.
-- After a link is applied, the URL goes back to plain `#<screen>`, so reloading doesn't reopen the dialog.
+- **Filters are always in the URL.** Every change of the timespan, the projects or the task on Time entries and Analytics is a step in the browser history, so Back and Forward go through the filters, and a reload or a shared URL shows the same thing. A missing parameter has its default (this month, all projects, no task).
+- `customer`, `category`, `entry` and `view`, and `project` and `task` on Projects, only select something. They are removed from the URL once applied.
 
 ## Integrations
 
@@ -632,7 +634,7 @@ The values are prepared on the server:
 | `{{#billable_lines}}` | only the lines that are billable with an hourly rate (what an invoice charges), numbered with `pos` |
 | `{{#rates}}`, `{{rate_totals.*}}` | one line per hourly rate (`pos`, `rate`, `duration`, `hours`, `amount`) for invoices with a single "consulting" position; `rate_totals` has the same fields as `totals`, for those lines |
 | `{{#projects}}` | per project: `name`, `duration`, `hours`, `amount` |
-| `{{#accounts}}`, `{{has_accounts}}` | time per customer account of the tasks, sorted: `account` (empty for entries without one, listed last), `duration`, `hours`, `amount`. `has_accounts` is true when at least one entry has an account, for `{{#has_accounts}}…{{/has_accounts}}` around the section |
+| `{{#accounts}}`, `{{has_accounts}}` | time per customer account of the tasks, sorted: `account` (empty for entries without one, listed last), `duration`, `hours`, `amount`. The `hours` always add up to `totals.hours`, so one account can differ by 0.01 from its own rounded time. `has_accounts` is true when at least one entry has an account, for `{{#has_accounts}}…{{/has_accounts}}` around the section |
 | `{{totals.*}}` | `entries`, `duration`, `hours`, `net`, `tax_rate`, `tax`, `gross`, `has_tax` (for `{{#totals.has_tax}}…{{/totals.has_tax}}`), plus `de` |
 | `{{invoice.*}}` | `number`, `date`, `due_date` as entered (default: today, plus 14 days) |
 | per entry: `{{customer_account}}` | the task's customer account |

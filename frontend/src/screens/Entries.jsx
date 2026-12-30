@@ -60,13 +60,18 @@ export default function Entries({ filter, setFilter, version, refresh, notify, t
   useEffect(() => setChecked(new Set()), [filter])
 
   useEffect(() => {
+    let stale = false // an answer for an older filter (fast back/forward) is dropped
     api.entries
       .list(filterParams(filter))
       .then((list) => {
+        if (stale) return
         setEntries(list)
         setLoadedFor(filter)
       })
-      .catch((err) => notify(err.message, 'error'))
+      .catch((err) => !stale && notify(err.message, 'error'))
+    return () => {
+      stale = true
+    }
   }, [filter, version, notify])
 
   // Deep links: #entries?view=calendar switches the view; #entries?entry=123 (App switches the

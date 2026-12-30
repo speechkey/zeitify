@@ -10,7 +10,8 @@ import SyncStatus from './components/SyncStatus'
 import { init as initOffline, onDataChanged } from './offline/sync'
 import { SHORTCUTS, useHotkeys } from './hotkeys'
 import { Clock, Folder, Group, KeyCommand, Search, Square, StatsReport } from './icons'
-import { PRESETS, dayKey, fmtClock, useNow } from './utils'
+import { DEFAULT_FILTER, filterQuery, isFiltered, isId, parseFilter, screenHash } from './filterUrl'
+import { dayKey, fmtClock, useNow } from './utils'
 import { isMac } from './palette'
 
 const SCREENS = [
@@ -58,15 +59,14 @@ function ShortcutHelp({ onClose }) {
  *   #entries?entry=123                            select that entry (shows its day)
  *   #entries?view=calendar|list                   switch the entries view (combines with the others)
  *   #entries|#analytics?preset=week&from=YYYY-MM-DD&to=YYYY-MM-DD&project=4,7&task=9   set the filters
- * After a link is applied the URL is reduced to "#<screen>", so reloading doesn't reopen it.
+ * On entries and analytics the URL always holds the whole filter (filterUrl.js), so back and
+ * forward step through the filters. The parameters that only select something (customer, project,
+ * category, entry, view) are removed once applied.
  */
 function parseHash() {
   const [name, query = ''] = location.hash.slice(1).split('?')
   return { screen: SCREENS.some(([s]) => s === name) ? name : null, params: new URLSearchParams(query) }
 }
-
-const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '')
-const isId = (s) => /^\d+$/.test(s || '')
 
 function TimerBar({ timer, onStop, onNote }) {
   const now = useNow(1000)
@@ -111,7 +111,7 @@ export default function App() {
   const [initialLink] = useState(parseHash)
   const [screen, setScreen] = useState(initialLink.screen || 'projects')
   const [focus, setFocus] = useState(null) // deep-link target for the current screen, e.g. { task: 9 }
-  const [filter, setFilter] = useState({ preset: 'month', from: '', to: '', projectIds: [], taskId: null })
+  const [filter, setFilterState] = useState(() => (isFiltered(initialLink.screen) ? parseFilter(initialLink.params) : DEFAULT_FILTER))
   const [timer, setTimer] = useState({ running: false })
   const [version, setVersion] = useState(0)
   const [toast, setToast] = useState(null)
@@ -138,69 +138,66 @@ export default function App() {
     return onDataChanged(refresh)
   }, [refresh])
 
+  // Where the app is, readable right away: handlers can fire again before the next render.
+  const place = useRef({ screen, filter })
+
+  // Shows a screen with a filter and puts both into the URL, as a new step in the browser
+  // history (or, with `replace`, in place of the current one).
+  const show = useCallback((target, nextFilter, { replace = false } = {}) => {
+    const hash = screenHash(target, nextFilter)
+    if (location.hash !== hash) history[replace ? 'replaceState' : 'pushState'](null, '', hash)
+    // The same filter stays the same object, so nothing reloads and the selection is kept.
+    if (filterQuery(nextFilter) === filterQuery(place.current.filter)) nextFilter = place.current.filter
+    place.current = { screen: target, filter: nextFilter }
+    setScreen(target)
+    setFilterState(nextFilter)
+  }, [])
+  const setFilter = useCallback((next) => show(place.current.screen, next), [show])
+  const goTo = useCallback((target) => show(target, place.current.filter), [show])
+
   const applyLink = useCallback(
     async ({ screen: target, params }) => {
       if (!target) return
-      setScreen(target)
-      if ([...params.keys()].length === 0) return
-      history.replaceState(null, '', `#${target}`)
-
-      if (target === 'customers') {
-        if (isId(params.get('customer'))) setFocus({ screen: target, customer: Number(params.get('customer')) })
-        return
-      }
-      if (target === 'projects') {
-        for (const kind of ['task', 'project', 'category']) {
-          if (isId(params.get(kind))) return setFocus({ screen: target, [kind]: Number(params.get(kind)) })
+      if (!isFiltered(target)) {
+        for (const kind of target === 'customers' ? ['customer'] : ['task', 'project', 'category']) {
+          if (!isId(params.get(kind))) continue
+          setFocus({ screen: target, [kind]: Number(params.get(kind)) })
+          break
         }
-        return
+        return show(target, place.current.filter, { replace: true })
       }
       if (target === 'entries' && isId(params.get('entry'))) {
+        const link = location.hash
+        place.current = { ...place.current, screen: target }
+        setScreen(target)
         try {
-          // Show the entry's day so it is in the list, then open it.
+          // Show the entry's day so it is in the list, then select it.
           const entry = await api.entries.get(params.get('entry'))
+          if (location.hash !== link) return // moved on meanwhile
           const day = dayKey(entry.start)
-          setFilter({ preset: 'custom', from: day, to: day, projectIds: [], taskId: null })
+          show(target, { ...DEFAULT_FILTER, preset: 'custom', from: day, to: day }, { replace: true })
           setFocus({ screen: target, entry: entry.id, view: params.get('view') })
         } catch (err) {
           notify(`Time entry ${params.get('entry')}: ${err.message}`, 'error')
+          if (location.hash === link) show(target, place.current.filter, { replace: true })
         }
         return
       }
       if (target === 'entries' && params.has('view')) setFocus({ screen: target, view: params.get('view') })
-      setFilter((prev) => {
-        const next = { ...prev }
-        const preset = params.get('preset')
-        if (PRESETS.some(([id]) => id === preset)) next.preset = preset
-        if (isDate(params.get('from')) || isDate(params.get('to'))) {
-          next.preset = 'custom'
-          next.from = isDate(params.get('from')) ? params.get('from') : ''
-          next.to = isDate(params.get('to')) ? params.get('to') : ''
-        }
-        // task=9: only that task's entries (replaces the project filter unless one is given too)
-        if (params.has('task')) {
-          next.taskId = isId(params.get('task')) ? Number(params.get('task')) : null
-          next.projectIds = []
-        }
-        // project=4 or project=4,7: any of these projects
-        if (params.has('project')) next.projectIds = params.get('project').split(',').filter(isId).map(Number)
-        return next
-      })
+      show(target, parseFilter(params), { replace: true })
     },
-    [notify]
+    [notify, show]
   )
 
-  // Apply the link the page was opened with, then follow hash changes (back/forward, edited URLs).
+  // Apply the URL the page was opened with, then follow it: back/forward, links, edited URLs.
+  // (show() itself changes the URL without a hashchange event.)
   useEffect(() => {
-    applyLink(initialLink)
+    if (initialLink.screen) applyLink(initialLink)
+    else show(place.current.screen, place.current.filter, { replace: true })
     const onHash = () => applyLink(parseHash())
     window.addEventListener('hashchange', onHash)
     return () => window.removeEventListener('hashchange', onHash)
-  }, [applyLink, initialLink])
-
-  useEffect(() => {
-    if (location.hash.slice(1).split('?')[0] !== screen) location.hash = screen
-  }, [screen])
+  }, [applyLink, initialLink, show])
 
   const focusFor = (name) => (focus?.screen === name ? focus : null)
   const focusDone = useCallback(() => setFocus(null), [])
@@ -226,22 +223,20 @@ export default function App() {
   }
 
   // ← / →: the previous / next screen, wrapping around.
-  // From the latest state, so fast repeated presses each move one screen.
-  const switchScreen = (delta) =>
-    setScreen((current) => {
-      const i = SCREENS.findIndex(([id]) => id === current)
-      return SCREENS[(i + delta + SCREENS.length) % SCREENS.length][0]
-    })
+  const switchScreen = (delta) => {
+    const i = SCREENS.findIndex(([id]) => id === place.current.screen)
+    goTo(SCREENS[(i + delta + SCREENS.length) % SCREENS.length][0])
+  }
 
   // Global shortcuts; screens bind list keys with a higher priority (and may override "s").
   // Labelled ones are also actions in the command palette.
   useHotkeys(
     {
       'Mod+p': () => setPalette(true),
-      'g c': { run: () => setScreen('customers'), label: 'Go to Customers' },
-      'g p': { run: () => setScreen('projects'), label: 'Go to Projects' },
-      'g e': { run: () => setScreen('entries'), label: 'Go to Time entries' },
-      'g a': { run: () => setScreen('analytics'), label: 'Go to Analytics' },
+      'g c': { run: () => goTo('customers'), label: 'Go to Customers' },
+      'g p': { run: () => goTo('projects'), label: 'Go to Projects' },
+      'g e': { run: () => goTo('entries'), label: 'Go to Time entries' },
+      'g a': { run: () => goTo('analytics'), label: 'Go to Analytics' },
       ArrowLeft: { run: () => switchScreen(-1), label: 'Previous screen' },
       ArrowRight: { run: () => switchScreen(1), label: 'Next screen' },
       '?': { run: () => setHelp(true), label: 'Show keyboard shortcuts' },
@@ -287,7 +282,7 @@ export default function App() {
         <div className="brand">Zeitify</div>
         <nav>
           {SCREENS.map(([id, label, Icon]) => (
-            <button key={id} className={`tab ${screen === id ? 'active' : ''}`} onClick={() => setScreen(id)}>
+            <button key={id} className={`tab ${screen === id ? 'active' : ''}`} onClick={() => goTo(id)}>
               <Icon />
               {label}
             </button>

@@ -157,14 +157,14 @@ export const SHORTCUTS = [
   ['Lists', [
     ['j / k, ↓ / ↑', 'Next / previous item'],
     ['o / Enter', 'Expand or collapse the selected customer, category or project'],
-    ['e', 'Edit the selected item (or double-click a time entry)'],
+    ['e', 'Edit the selected item (or double-click it)'],
     ['Esc', 'Clear the cursor'],
   ]],
   ['Actions', [
     ['c', 'Customers: new customer · Projects: new task in the selected project (on a category: new project) · Time entries: new entry, starting where the entry under the cursor ends'],
     ['d', 'Duplicate the selected time entry (opens a prefilled dialog)'],
     ['p', 'Time entries: show the entry\'s task in Projects'],
-    ['t', 'Projects: show the time entries of the task under the cursor, all time (or click the task)'],
+    ['f', 'Projects: show the time entries of the task under the cursor, all time · Time entries, Analytics: remove the task filter'],
     ['s', 'Start or stop the timer on the selection (or stop the running timer)'],
     ['a / y', 'Archive or unarchive the selection'],
     ['Delete / Backspace / #', 'Delete the selected time entries (without any: the one under the cursor)'],
