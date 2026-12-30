@@ -220,8 +220,10 @@ button.toggled .count { background: var(--surface); }
 .tasks { list-style: none; margin: 0 0 6px; padding: 0 16px 0 64px; }
 .tasks li { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--border); }
 .tasks li.running .task-name { font-weight: 600; }
-.task-name { cursor: pointer; overflow: hidden; text-overflow: ellipsis; }
-.task-name:hover { text-decoration: underline; }
+.tasks li:not(.add-task) { cursor: pointer; }
+.task-name a { color: inherit; text-decoration: none; }
+.task-name { overflow: hidden; text-overflow: ellipsis; }
+.tasks li:hover .task-name a { text-decoration: underline; }
 .play { width: 28px; height: 28px; padding: 0; justify-content: center; border-radius: 50%; font-size: 0.7rem; color: var(--running); }
 .play.stop { color: var(--danger); border-color: var(--danger); }
 .add-task { border-top: none !important; }

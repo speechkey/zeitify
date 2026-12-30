@@ -175,7 +175,7 @@ const DEFAULTS = {
   categories: { archived: false, project_count: 0 },
   customers: { timesheet_template: '', invoice_template: '', invoice_number_format: '{yyyy}-{nnn}', next_invoice_number: 1, hourly_rate: null, project_count: 0 },
   projects: { archived: false, last_worked: null, total_minutes: 0, integration: null, category_id: null, customer_id: null },
-  tasks: { archived: false, billable: false, reference: '', metadata: {}, reference_url: '', last_worked: null, total_minutes: 0 },
+  tasks: { archived: false, billable: false, reference: '', customer_account: '', metadata: {}, reference_url: '', last_worked: null, total_minutes: 0 },
   entries: { note: '' },
 }
 

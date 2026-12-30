@@ -29,6 +29,9 @@ function toggle(set, key) {
   return next
 }
 
+/** Link to a task's time entries, over all time (the task filter is removable on Time entries). */
+const entriesOf = (task) => `#entries?task=${task.id}&preset=all`
+
 export default function Projects({ version, refresh, timer, onStart, onStop, notify, focus, onFocusDone }) {
   const [categories, setCategories] = useState([])
   const [projects, setProjects] = useState([])
@@ -182,9 +185,9 @@ export default function Projects({ version, refresh, timer, onStart, onStop, not
     '@new-project': { run: newProject, label: 'New project' },
     a: archive,
     y: archive,
-    // The task's time entries, over all time (the task filter is removable on Time entries).
+    // Same as clicking the task.
     t: {
-      run: () => current?.kind === 'task' && (location.hash = `entries?task=${current.item.id}&preset=all`),
+      run: () => current?.kind === 'task' && (location.hash = entriesOf(current.item)),
       label: 'Show time entries of the task',
       detail: name,
       enabled: current?.kind === 'task',
@@ -357,18 +360,23 @@ export default function Projects({ version, refresh, timer, onStart, onStop, not
                                   key={t.id}
                                   data-hk={`t:${t.id}`}
                                   className={`${running ? 'running' : ''} ${t.effectively_archived ? 'archived' : ''} ${selected === `t:${t.id}` ? 'selected' : ''}`}
-                                  onClick={() => setSelected(`t:${t.id}`)}
+                                  onClick={(e) => {
+                                    if (!e.target.closest('a, button')) location.hash = entriesOf(t)
+                                  }}
                                 >
                                   <button
                                     className={`play ${running ? 'stop' : ''}`}
                                     disabled={!running && t.effectively_archived}
                                     title={running ? 'Stop timer' : t.effectively_archived ? 'Archived: unarchive to track time' : 'Start timer'}
-                                    onClick={() => toggleTimer(t)}
+                                    onClick={() => {
+                                      setSelected(`t:${t.id}`)
+                                      toggleTimer(t)
+                                    }}
                                   >
                                     {running ? <Square fill="currentColor" /> : <PlaySolid />}
                                   </button>
-                                  <span className="task-name" title="Double-click or press e to edit" onDoubleClick={() => setModal({ kind: 'task', item: t })}>
-                                    {t.name}
+                                  <span className="task-name">
+                                    <a href={entriesOf(t)} title="Show time entries">{t.name}</a>
                                     {t.reference && <TaskBadge plugin={pluginFor(p.integration?.type)} task={t} />}
                                     {t.billable && <span className="badge">billable</span>}
                                     {t.archived && <span className="badge">archived</span>}
@@ -376,6 +384,17 @@ export default function Projects({ version, refresh, timer, onStart, onStop, not
                                   {running && <span className="clock">{fmtClock(now - timer.started_at)}</span>}
                                   <span className="spacer" />
                                   <span className="hm">{fmtHM(t.total_minutes)}</span>
+                                  <button
+                                    className="small ghost icon-only"
+                                    title="Edit task"
+                                    aria-label="Edit"
+                                    onClick={() => {
+                                      setSelected(`t:${t.id}`)
+                                      setModal({ kind: 'task', item: t })
+                                    }}
+                                  >
+                                    <EditPencil />
+                                  </button>
                                 </li>
                               )
                             })}

@@ -28,6 +28,7 @@ A self-hosted time tracking app. You organize work as categories, then projects,
   - *Slot:* each timer run creates its own entry with start and end time.
   - *Cluster:* timer runs on the same task and day are merged into one entry, and start/end times are hidden.
 - **Time rounding per task:** a step in minutes with *down*, *nearest* or *up*. It is applied when a timer stops.
+- **Customer account per task** (optional): the customer's cost center, order number or similar. Timesheets end with the time summed per account when at least one of their tasks has one.
 - **Copy tasks from:** a new project can start with a copy of another project's (non-archived) tasks.
 - **Archiving** for categories, projects and tasks, set with the *Archived* checkbox in each edit form.
   - Archiving a category hides it with all its projects and tasks; archiving a project hides its tasks; an archived task hides itself.
@@ -58,11 +59,11 @@ A self-hosted time tracking app. You organize work as categories, then projects,
   | `←` / `→` | Previous / next screen (Customers → Projects → Time entries → Analytics, wrapping around) |
   | `j` / `k`, `↓` / `↑` | Next / previous item in the list. When Customers, Projects or Time entries load, the cursor starts on the first item |
   | `o` / `Enter` | Expand or collapse the selected customer, category or project |
-  | `e` | Edit the selected item: customer, category, project, task or entry (or double-click it) |
+  | `e` | Edit the selected item: customer, category, project, task or entry (or its pencil button; double-click a time entry) |
   | `c` | Customers: new customer. Projects: new task in the project under the cursor (or the project of the task under it); on a category or with no cursor, new project. Time entries: new time entry on the day of the entry under the cursor, starting where it ends (one hour long; with a task filter, that task is preset) |
   | `d` | Duplicate the selected time entry: opens a new-entry dialog prefilled with its task, date, times, duration and note |
   | `p` | Time entries: open Projects with the entry's task selected |
-  | `t` | Projects: open Time entries filtered to the task under the cursor, over all time (remove the filter with the × on the "Task: …" chip) |
+  | `t` | Projects: open Time entries filtered to the task under the cursor, over all time; clicking a task does the same (remove the filter with the × on the "Task: …" chip) |
   | `s` | Start or stop the timer on the selected task or entry; with nothing selected, stop the running timer |
   | `a` / `y` | Archive or unarchive the selected category, project or task |
   | `Delete` / `Backspace` / `#` | Delete the checked time entries, or the one under the cursor (asks first) |
@@ -76,7 +77,7 @@ A self-hosted time tracking app. You organize work as categories, then projects,
   | `Esc` | Clear the selection / close a dialog |
   | `Ctrl+Enter` / `⌘+Enter` | Save the open dialog |
 
-  Selecting an item (click, or `j`/`k`/arrows) never opens its edit dialog; only `e` or a double-click does. Shortcuts are ignored while typing in a form field or while a dialog is open; only `⌘P` / `Ctrl+P` also works while typing.
+  Selecting an item (click, or `j`/`k`/arrows) never opens its edit dialog; only `e`, the pencil button or a double-click on a time entry does. Clicking a task opens its time entries. Shortcuts are ignored while typing in a form field or while a dialog is open; only `⌘P` / `Ctrl+P` also works while typing.
 
   The command palette only lists actions that apply right now (e.g. *Edit time entry* only with an entry under the cursor), names what they act on, and shows their shortcuts. It also has actions without a key: *Import CSV*, *Export CSV*, *New project*, and *Create timesheet* / *Create invoice* when entries are selected.
 
@@ -352,7 +353,7 @@ All tables live in one SQLite file. Timestamps are **unix seconds**. Durations a
 | `categories`   | `id`, `name`*, `archived` |
 | `customers`    | `id`, `name`*, `timesheet_template`, `invoice_template` (HTML; empty = built-in default), `invoice_number_format` (e.g. `{n}/{yyyy}`), `next_invoice_number`, `hourly_rate` (fallback for entries whose project and task have none) |
 | `projects`     | `id`, `name`*, `category_id` → categories (SET NULL), `color`* (`#rgb`/`#rrggbb`), `due_date` (YYYY-MM-DD), `hourly_rate`, `planned_budget`, `planned_minutes`, `tracking_mode` (`slot`/`cluster`, NULL = slot), `copy_tasks_from` → projects, `customer_id` → customers, `archived` |
-| `tasks`        | `id`, `project_id`* → projects (CASCADE), `name`*, `due_date`, `hourly_rate`, `planned_minutes`, `rounding_minutes`, `rounding_method` (`down`/`nearest`/`up`), `billable`, `archived`, `reference` (e.g. a Jira key), `metadata` (JSON of fetched values), `metadata_synced_at` |
+| `tasks`        | `id`, `project_id`* → projects (CASCADE), `name`*, `due_date`, `hourly_rate`, `planned_minutes`, `rounding_minutes`, `rounding_method` (`down`/`nearest`/`up`), `billable`, `archived`, `reference` (e.g. a Jira key), `metadata` (JSON of fetched values), `metadata_synced_at`, `customer_account` |
 | `time_entries` | `id`, `task_id`* → tasks (CASCADE), `start_at`*, `end_at`*, `duration`* (≥ 0), `note` |
 | `timer`        | single row (`id = 1`): `task_id`, `started_at` |
 | `schema_migrations` | managed by golang-migrate: current `version` and `dirty` flag |
@@ -631,8 +632,10 @@ The values are prepared on the server:
 | `{{#billable_lines}}` | only the lines that are billable with an hourly rate (what an invoice charges), numbered with `pos` |
 | `{{#rates}}`, `{{rate_totals.*}}` | one line per hourly rate (`pos`, `rate`, `duration`, `hours`, `amount`) for invoices with a single "consulting" position; `rate_totals` has the same fields as `totals`, for those lines |
 | `{{#projects}}` | per project: `name`, `duration`, `hours`, `amount` |
+| `{{#accounts}}`, `{{has_accounts}}` | time per customer account of the tasks, sorted: `account` (empty for entries without one, listed last), `duration`, `hours`, `amount`. `has_accounts` is true when at least one entry has an account, for `{{#has_accounts}}…{{/has_accounts}}` around the section |
 | `{{totals.*}}` | `entries`, `duration`, `hours`, `net`, `tax_rate`, `tax`, `gross`, `has_tax` (for `{{#totals.has_tax}}…{{/totals.has_tax}}`), plus `de` |
 | `{{invoice.*}}` | `number`, `date`, `due_date` as entered (default: today, plus 14 days) |
+| per entry: `{{customer_account}}` | the task's customer account |
 | per entry: `{{reference}}`, `{{meta.*}}` | the task's integration reference and fetched metadata, e.g. `{{meta.status}}` |
 
 How amounts are calculated:
@@ -689,6 +692,8 @@ Schema changes are managed with [golang-migrate](https://github.com/golang-migra
 | 6 | `000006_task_references` | `reference`, `metadata`, `metadata_synced_at` on tasks (integrations) |
 | 7 | `000007_invoice_numbers` | `invoice_number_format` and `next_invoice_number` on customers |
 | 8 | `000008_customer_rate` | `hourly_rate` on customers (fallback rate) |
+| 9 | `000009_offline_sync` | `version` and `client_id` on every record, and `timer_stops` (offline mode) |
+| 10 | `000010_task_customer_account` | `customer_account` on tasks |
 
 ### Adding a migration
 

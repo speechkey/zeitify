@@ -46,6 +46,7 @@ type docEntry struct {
 	customerName  string
 	reference     string            // the task's integration reference, e.g. a Jira key
 	metadata      map[string]string // fetched for the reference
+	account       string            // the task's customer account
 }
 
 func parseTemplate(tmpl, fallback string) (*mustache.Template, error) {
@@ -153,7 +154,7 @@ func (a *App) documentEntries(ids []int64) ([]docEntry, error) {
 		       -- Documents bill the project's hourly rate; a task's own rate only when the project has
 		       -- none, and the customer's when neither has one.
 		       COALESCE(p.hourly_rate, t.hourly_rate, cu.hourly_rate),
-		       p.customer_id, COALESCE(cu.name, ''), t.reference, t.metadata
+		       p.customer_id, COALESCE(cu.name, ''), t.reference, t.metadata, t.customer_account
 		FROM time_entries e
 		JOIN tasks t ON t.id = e.task_id
 		JOIN projects p ON p.id = t.project_id
@@ -170,7 +171,7 @@ func (a *App) documentEntries(ids []int64) ([]docEntry, error) {
 		var d docEntry
 		var metadata string
 		if err := rows.Scan(&d.start, &d.end, &d.minutes, &d.note, &d.task, &d.project, &d.category,
-			&d.cluster, &d.billable, &d.rate, &d.customerID, &d.customerName, &d.reference, &metadata); err != nil {
+			&d.cluster, &d.billable, &d.rate, &d.customerID, &d.customerName, &d.reference, &metadata, &d.account); err != nil {
 			return nil, err
 		}
 		d.metadata = map[string]string{}
@@ -329,6 +330,8 @@ func documentData(c Customer, entries []docEntry, req documentRequest, now time.
 		projects   []map[string]any
 		projectMin = map[string]int64{}
 		projectAmt = map[string]float64{}
+		accountMin = map[string]int64{}
+		accountAmt = map[string]float64{}
 		total      int64
 	)
 	for _, e := range entries {
@@ -360,6 +363,7 @@ func documentData(c Customer, entries []docEntry, req documentRequest, now time.
 			"issue_summary":    issueSummary,
 			"reference":        e.reference,
 			"meta":             e.metadata,
+			"customer_account": e.account,
 			"start":            "",
 			"end":              "",
 			"duration":         fmtDuration(e.minutes),
@@ -414,6 +418,8 @@ func documentData(c Customer, entries []docEntry, req documentRequest, now time.
 		}
 		projectMin[e.project] += e.minutes
 		projectAmt[e.project] += amount
+		accountMin[e.account] += e.minutes
+		accountAmt[e.account] += amount
 		total += e.minutes
 	}
 	for _, d := range days {
@@ -429,6 +435,24 @@ func documentData(c Customer, entries []docEntry, req documentRequest, now time.
 		p["amount"] = fmtMoney(round2(projectAmt[name]))
 		withDE(p, "hours", "amount")
 	}
+
+	// Time per customer account, by name; entries without one come last as account "".
+	var accounts []map[string]any
+	for name, minutes := range accountMin {
+		accounts = append(accounts, withDE(map[string]any{
+			"account": name, "duration": fmtDuration(minutes), "hours": fmtHours(minutes),
+			"amount": fmtMoney(round2(accountAmt[name])),
+		}, "hours", "amount"))
+	}
+	sort.Slice(accounts, func(i, j int) bool {
+		a, b := accounts[i]["account"].(string), accounts[j]["account"].(string)
+		if (a == "") != (b == "") {
+			return b == ""
+		}
+		return a < b
+	})
+	_, withoutAccount := accountMin[""]
+	hasAccounts := len(accounts) > 1 || !withoutAccount
 
 	taxRate := req.Invoice.TaxRate
 	if taxRate < 0 || taxRate > 100 {
@@ -535,7 +559,10 @@ func documentData(c Customer, entries []docEntry, req documentRequest, now time.
 		"entries":  list,
 		"days":     days,
 		"projects": projects,
-		"lines":    allLines,
+		// has_accounts: at least one entry has a customer account, so the list is worth showing.
+		"accounts":     accounts,
+		"has_accounts": hasAccounts,
+		"lines":        allLines,
 		// Billable lines with an hourly rate: what an invoice charges.
 		"billable_lines": billableLines,
 		"rates":          rates,

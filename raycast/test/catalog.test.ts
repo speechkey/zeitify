@@ -31,6 +31,7 @@ const task = (id: number, name: string, project_id: number, extra: Partial<Task>
   rounding_method: null,
   billable: false,
   archived: false,
+  customer_account: "",
   effectively_archived: false,
   last_worked: null,
   total_minutes: 0,

@@ -334,9 +334,10 @@ func (a *App) createProject(w http.ResponseWriter, r *http.Request) {
 	if p.CopyTasksFrom != nil {
 		if _, err := tx.Exec(`
 			INSERT INTO tasks (project_id, name, due_date, hourly_rate, planned_minutes,
-			                   rounding_minutes, rounding_method, billable, reference, metadata, metadata_synced_at)
+			                   rounding_minutes, rounding_method, billable, reference, metadata, metadata_synced_at,
+			                   customer_account)
 			SELECT ?, name, due_date, hourly_rate, planned_minutes, rounding_minutes, rounding_method, billable,
-			       reference, metadata, metadata_synced_at
+			       reference, metadata, metadata_synced_at, customer_account
 			FROM tasks WHERE project_id = ? AND archived = 0 ORDER BY id`, id, *p.CopyTasksFrom); err != nil {
 			writeErr(w, err)
 			return
@@ -426,6 +427,8 @@ type Task struct {
 	Archived        bool     `json:"archived"`
 	// Reference to an item of the project's integration, e.g. a Jira issue key ("" = none).
 	Reference string `json:"reference"`
+	// The customer's account the task is booked on, e.g. a cost center ("" = none).
+	CustomerAccount string `json:"customer_account"`
 
 	// Computed, read-only.
 	EffectivelyArchived bool              `json:"effectively_archived"` // archived itself or via its project/category
@@ -449,7 +452,7 @@ const taskSelect = `
 	       t.archived OR p.archived OR COALESCE(c.archived, 0),
 	       (SELECT MAX(e.end_at) FROM time_entries e WHERE e.task_id = t.id),
 	       (SELECT COALESCE(SUM(e.duration), 0) FROM time_entries e WHERE e.task_id = t.id),
-	       t.reference, t.metadata, t.metadata_synced_at, p.name, t.version
+	       t.reference, t.metadata, t.metadata_synced_at, p.name, t.version, t.customer_account
 	FROM tasks t
 	JOIN projects p ON p.id = t.project_id
 	LEFT JOIN categories c ON c.id = p.category_id`
@@ -459,7 +462,8 @@ func scanTask(s interface{ Scan(...any) error }) (Task, error) {
 	var metadata string
 	err := s.Scan(&t.ID, &t.ProjectID, &t.Name, &t.DueDate, &t.HourlyRate, &t.PlannedMinutes,
 		&t.RoundingMinutes, &t.RoundingMethod, &t.Billable, &t.Archived, &t.EffectivelyArchived,
-		&t.LastWorked, &t.TotalMinutes, &t.Reference, &metadata, &t.MetadataSyncedAt, &t.projectName, &t.Version)
+		&t.LastWorked, &t.TotalMinutes, &t.Reference, &metadata, &t.MetadataSyncedAt, &t.projectName, &t.Version,
+		&t.CustomerAccount)
 	if err != nil {
 		return t, err
 	}
@@ -534,6 +538,7 @@ func decodeTask(r *http.Request) (Task, error) {
 	t.DueDate = emptyToNil(t.DueDate)
 	t.RoundingMethod = emptyToNil(t.RoundingMethod)
 	t.Reference = strings.TrimSpace(t.Reference)
+	t.CustomerAccount = strings.TrimSpace(t.CustomerAccount)
 	t.ClientID = normClientID(t.ClientID)
 	if err := validDate(t.DueDate); err != nil {
 		return t, err
@@ -572,10 +577,10 @@ func (a *App) createTask(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := a.db.Exec(`
 		INSERT INTO tasks (project_id, name, due_date, hourly_rate, planned_minutes,
-		                   rounding_minutes, rounding_method, billable, archived, reference, client_id)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		                   rounding_minutes, rounding_method, billable, archived, reference, customer_account, client_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		t.ProjectID, t.Name, t.DueDate, t.HourlyRate, t.PlannedMinutes,
-		t.RoundingMinutes, t.RoundingMethod, t.Billable, t.Archived, t.Reference, t.ClientID)
+		t.RoundingMinutes, t.RoundingMethod, t.Billable, t.Archived, t.Reference, t.CustomerAccount, t.ClientID)
 	if isUniqueClientID(err) && answerReplayedCreate(w, a.db, "tasks", t.ClientID, getTask) {
 		return
 	}
@@ -625,10 +630,11 @@ func (a *App) updateTask(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := a.db.Exec(`
 		UPDATE tasks SET project_id = ?, name = ?, due_date = ?, hourly_rate = ?, planned_minutes = ?,
-		       rounding_minutes = ?, rounding_method = ?, billable = ?, archived = ?, reference = ?
+		       rounding_minutes = ?, rounding_method = ?, billable = ?, archived = ?, reference = ?,
+		       customer_account = ?
 		WHERE id = ?`+versionCond,
 		t.ProjectID, t.Name, t.DueDate, t.HourlyRate, t.PlannedMinutes,
-		t.RoundingMinutes, t.RoundingMethod, t.Billable, t.Archived, t.Reference, id, t.Version, t.Version)
+		t.RoundingMinutes, t.RoundingMethod, t.Billable, t.Archived, t.Reference, t.CustomerAccount, id, t.Version, t.Version)
 	if err := checkVersioned(a.db, "tasks", id, res, err); err != nil {
 		writeChangeErr(w, err, func() (any, error) { return a.getTask(id) })
 		return

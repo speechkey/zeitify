@@ -36,6 +36,7 @@ export interface Task {
   rounding_method: "down" | "nearest" | "up" | null;
   billable: boolean;
   archived: boolean;
+  customer_account: string;
   effectively_archived: boolean;
   last_worked: number | null;
   total_minutes: number;

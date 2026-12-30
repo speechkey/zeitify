@@ -19,6 +19,7 @@
   tr.day td { background: #f2f3f5; font-weight: 600; border-bottom-color: #d9d9d9; }
   tfoot td { font-weight: 700; border-top: 2px solid #1d2330; border-bottom: none; padding-top: 8px; }
   tr { break-inside: avoid; }
+  .accounts { margin-top: 24px; break-inside: avoid; }
 </style>
 </head>
 <body>
@@ -51,5 +52,22 @@
     <tr><td colspan="3">Total · {{totals.entries}} entries · {{totals.hours}} hours</td><td class="num">{{totals.duration}}</td></tr>
   </tfoot>
 </table>
+
+{{#has_accounts}}
+<table class="accounts">
+  <thead>
+    <tr><th>Time per account</th><th class="num">Hours</th><th class="num">Duration</th></tr>
+  </thead>
+  <tbody>
+    {{#accounts}}
+    <tr>
+      <td>{{#account}}{{account}}{{/account}}{{^account}}No account{{/account}}</td>
+      <td class="num">{{hours}}</td>
+      <td class="num">{{duration}}</td>
+    </tr>
+    {{/accounts}}
+  </tbody>
+</table>
+{{/has_accounts}}
 </body>
 </html>

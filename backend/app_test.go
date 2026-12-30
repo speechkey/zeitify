@@ -100,14 +100,15 @@ func TestCRUDAndCopyTasks(t *testing.T) {
 	}
 	var p1 Project
 	call(t, srv, "POST", "/api/projects", map[string]any{"name": "Template", "color": "#112233", "category_id": cat.ID}, &p1)
-	call(t, srv, "POST", "/api/tasks", map[string]any{"project_id": p1.ID, "name": "Design", "billable": true, "rounding_minutes": 15, "rounding_method": "up"}, nil)
+	call(t, srv, "POST", "/api/tasks", map[string]any{"project_id": p1.ID, "name": "Design", "billable": true, "rounding_minutes": 15, "rounding_method": "up", "customer_account": " KST-1 "}, nil)
 	call(t, srv, "POST", "/api/tasks", map[string]any{"project_id": p1.ID, "name": "Dev"}, nil)
 
 	var p2 Project
 	call(t, srv, "POST", "/api/projects", map[string]any{"name": "Copy", "color": "#445566", "copy_tasks_from": p1.ID}, &p2)
 	var tasks []Task
 	call(t, srv, "GET", "/api/tasks?project_id="+strconv.FormatInt(p2.ID, 10), nil, &tasks)
-	if len(tasks) != 2 || tasks[0].Name != "Design" || !tasks[0].Billable || *tasks[0].RoundingMethod != "up" {
+	if len(tasks) != 2 || tasks[0].Name != "Design" || !tasks[0].Billable || *tasks[0].RoundingMethod != "up" ||
+		tasks[0].CustomerAccount != "KST-1" || tasks[1].CustomerAccount != "" {
 		t.Fatalf("copied tasks = %+v", tasks)
 	}
 
@@ -774,6 +775,60 @@ func TestDocuments(t *testing.T) {
 		if code != 400 || !strings.Contains(resp["error"], tc.want) {
 			t.Errorf("%s: %d %v", name, code, resp)
 		}
+	}
+}
+
+func TestTimesheetAccounts(t *testing.T) {
+	_, srv := newTestServer(t)
+	var c Customer
+	call(t, srv, "POST", "/api/customers", map[string]any{"name": "ACME"}, &c)
+	var p Project
+	call(t, srv, "POST", "/api/projects", map[string]any{"name": "Web", "color": "#123456", "customer_id": c.ID, "hourly_rate": 80}, &p)
+	entry := func(name, account string, minutes int64) (Task, int64) {
+		var tk Task
+		call(t, srv, "POST", "/api/tasks", map[string]any{"project_id": p.ID, "name": name, "customer_account": account}, &tk)
+		var e Entry
+		call(t, srv, "POST", "/api/entries", map[string]any{"task_id": tk.ID, "start": 1790838000, "end": 1790838000 + minutes*60, "duration": minutes}, &e)
+		return tk, e.ID
+	}
+	admin, noAccount := entry("Admin", "", 30)
+	_, b := entry("Ops", "KST-2 <x>", 45)
+	_, a1 := entry("Design", "KST-1", 60)
+	_, a2 := entry("Dev", "KST-1", 90)
+	render := func(ids ...int64) string {
+		t.Helper()
+		var out string
+		if code := call(t, srv, "POST", "/api/documents/timesheet", map[string]any{"entry_ids": ids}, &out); code != 200 {
+			t.Fatalf("timesheet: %d %s", code, out)
+		}
+		return out
+	}
+
+	// Default template: no section without accounts, otherwise all accounts and the rest.
+	if html := render(noAccount); strings.Contains(html, "per account") {
+		t.Error("account section shown although no task has an account")
+	}
+	html := render(noAccount, b, a1, a2)
+	for _, want := range []string{"Time per account", "KST-1", "2:30", "KST-2 &lt;x&gt;", "No account"} {
+		if !strings.Contains(html, want) {
+			t.Errorf("timesheet lacks %q", want)
+		}
+	}
+
+	// Sums, sorted by account with "" last.
+	c.TimesheetTemplate = "{{has_accounts}}|{{#accounts}}{{account}}={{duration}},{{de.hours}},{{amount}};{{/accounts}}|{{#entries}}{{customer_account}},{{/entries}}"
+	if code := call(t, srv, "PUT", "/api/customers/"+strconv.FormatInt(c.ID, 10), c, nil); code != 200 {
+		t.Fatalf("update customer: %d", code)
+	}
+	if got, want := render(noAccount, a1, a2), "true|KST-1=2:30,2,50,200.00;=0:30,0,50,40.00;|,KST-1,KST-1,"; got != want {
+		t.Errorf("accounts = %q, want %q", got, want)
+	}
+
+	// An update changes the account.
+	admin.CustomerAccount = "KST-9"
+	call(t, srv, "PUT", "/api/tasks/"+strconv.FormatInt(admin.ID, 10), admin, &admin)
+	if got := render(noAccount); admin.CustomerAccount != "KST-9" || !strings.HasPrefix(got, "true|KST-9=0:30") {
+		t.Errorf("after update: %q, %q", admin.CustomerAccount, got)
 	}
 }
 

@@ -357,6 +357,7 @@ export function TaskForm({ item: initialItem, defaults, onSaved, onClose, notify
     billable: item?.billable || false,
     archived: item?.archived || false,
     reference: item?.reference || '',
+    customer_account: item?.customer_account || '',
   }))
   const [error, run] = useSaver(onSaved, onClose)
   const set = (patch) => setF((prev) => ({ ...prev, ...patch }))
@@ -388,6 +389,7 @@ export function TaskForm({ item: initialItem, defaults, onSaved, onClose, notify
     billable: f.billable,
     archived: f.archived,
     reference: f.reference.trim(),
+    customer_account: f.customer_account.trim(),
   })
 
   return (
@@ -445,6 +447,11 @@ export function TaskForm({ item: initialItem, defaults, onSaved, onClose, notify
           )}
         </div>
       )}
+      <label>
+        Customer account
+        <input value={f.customer_account} placeholder="e.g. a cost center or order number" onChange={(e) => set({ customer_account: e.target.value })} />
+        <small className="hint">Timesheets sum the time per account at the end.</small>
+      </label>
       <div className="row">
         <label>
           Due date
